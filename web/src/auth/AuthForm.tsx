@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 type Props = {
   title: string;
@@ -9,29 +10,41 @@ type Props = {
   footer: ReactNode;
 };
 
-export const inputClass =
-  "w-full rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-base outline-none focus:border-zinc-600";
+export const inputClass = "field mt-1";
+
+// An inline link inside a sentence: underlined, with a 44 px tall tap area that does not
+// push the line apart.
+export const inlineLinkClass = "link -my-3 inline-block py-3";
+
+// Auth screens are centred and have no top bar, so they render their own main: the
+// wordmark (the way back to the front page), the title, then whatever the screen needs.
+export function AuthScreen({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <main className="flex flex-1 flex-col justify-center px-6 py-10">
+      <Link to="/" className="cap -my-3.5 inline-flex min-h-11 items-center self-start text-ink">
+        Spotter
+      </Link>
+      <h1 className="display mt-2">{title}</h1>
+      {children}
+    </main>
+  );
+}
 
 export default function AuthForm({ title, busy, error, onSubmit, children, footer }: Props) {
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 bg-zinc-950 p-6 text-zinc-100">
-      <h1 className="text-3xl font-black tracking-tight">{title}</h1>
-      <form onSubmit={onSubmit} className="flex flex-col gap-3">
+    <AuthScreen title={title}>
+      <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-5">
         {children}
         {error && (
-          <p role="alert" className="text-sm text-red-400">
+          <p role="alert" className="alert">
             {error}
           </p>
         )}
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-full bg-red-600 px-5 py-3 font-semibold disabled:opacity-60"
-        >
+        <button type="submit" disabled={busy} className="btn-primary">
           {busy ? "One moment…" : title}
         </button>
       </form>
-      <p className="text-sm text-zinc-400">{footer}</p>
-    </main>
+      <p className="sec mt-5">{footer}</p>
+    </AuthScreen>
   );
 }

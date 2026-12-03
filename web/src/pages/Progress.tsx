@@ -4,6 +4,7 @@ import { apiGet } from "../lib/api";
 import { formatWeight, type Unit } from "../lib/units";
 import ProgressChart from "../progress/ProgressChart";
 import type { ExerciseHistory, ProgressPoint } from "../progress/types";
+import Page from "../ui/Page";
 
 type Me = { weight_unit: Unit };
 
@@ -16,24 +17,34 @@ export default function ProgressPage() {
   const [exercises, setExercises] = useState<ExerciseHistory[] | null>(null);
   const [points, setPoints] = useState<ProgressPoint[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // kept apart from error, which every exercise switch clears: without the unit nothing on
+  // this screen can be shown, and that has to stay said
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  // bumped by Retry, which asks for everything again
+  const [attempt, setAttempt] = useState(0);
+  // the link named a lift with nothing to chart, so another one is shown in its place
+  const [missed, setMissed] = useState(false);
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("exercise");
   const selectedTab = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    setSettingsFailed(false);
+    setError(null);
     apiGet<Me>("/me")
       .then((me) => setUnit(me.weight_unit))
-      .catch(() => setError("Could not load your settings."));
+      .catch(() => setSettingsFailed(true));
     apiGet<{ exercises: ExerciseHistory[] }>("/progress")
       .then((data) => setExercises(data.exercises))
       .catch(() => setError("Could not load your history."));
-  }, []);
+  }, [attempt]);
 
   // Fall back to the most recently trained exercise when none is chosen, or when the
   // link names one with no loaded sets yet.
   useEffect(() => {
     if (!exercises || exercises.length === 0) return;
     if (!exercises.some((e) => e.id === selectedId)) {
+      if (selectedId) setMissed(true);
       setParams({ exercise: exercises[0].id }, { replace: true });
     }
   }, [exercises, selectedId, setParams]);
@@ -49,7 +60,7 @@ export default function ProgressPage() {
     return () => {
       active = false;
     };
-  }, [selectedId]);
+  }, [selectedId, attempt]);
 
   useEffect(() => {
     // optional call: jsdom has no scrollIntoView
@@ -57,6 +68,7 @@ export default function ProgressPage() {
   }, [selectedId]);
 
   function choose(id: string) {
+    setMissed(false);
     setParams({ exercise: id }, { replace: true });
   }
 
@@ -67,6 +79,8 @@ export default function ProgressPage() {
     const next =
       exercises[(i + (e.key === "ArrowRight" ? 1 : -1) + exercises.length) % exercises.length];
     choose(next.id);
+    // focus moves with the selection, or the ring stays on a tab that is no longer chosen
+    document.getElementById(`tab-${next.id}`)?.focus();
     e.preventDefault();
   }
 
@@ -80,25 +94,39 @@ export default function ProgressPage() {
       ? Math.round(((last.best_e1rm_kg - first.best_e1rm_kg) / first.best_e1rm_kg) * 100)
       : null;
 
-  return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-zinc-950 p-4 text-zinc-100">
-      <header className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Progress</h1>
-        <Link to="/" className="text-sm text-zinc-400">
-          Home
-        </Link>
-      </header>
+  // The latest finished estimate is the one figure this screen is about: "172.5 lb" is split
+  // so the number can be set large and the unit small beside it.
+  const [headline, headlineUnit] =
+    last && unit ? formatWeight(last.best_e1rm_kg, unit).split(" ") : [];
 
+  const retry = (
+    <button type="button" onClick={() => setAttempt((n) => n + 1)} className="link -my-3 py-3">
+      Retry
+    </button>
+  );
+
+  return (
+    <Page title="Progress" eyebrow="Your lifts">
+      {settingsFailed && (
+        <p role="alert" className="alert mt-4">
+          Could not load your settings. {retry}
+        </p>
+      )}
       {error && (
-        <p role="alert" className="mb-3 text-red-400">
-          {error}
+        <p role="alert" className="alert mt-4">
+          {error} {retry}
+        </p>
+      )}
+      {missed && selected && (
+        <p role="status" className="sec mt-4">
+          Nothing to chart for that lift yet. Showing {selected.name}.
         </p>
       )}
 
       {exercises && exercises.length === 0 && (
-        <p className="text-zinc-400">
+        <p className="sec mt-4">
           Nothing here yet.{" "}
-          <Link to="/workout" className="underline">
+          <Link to="/workout" className="link py-3">
             Log a workout
           </Link>{" "}
           and come back.
@@ -107,7 +135,7 @@ export default function ProgressPage() {
 
       {exercises && exercises.length > 0 && (
         <div
-          className="mb-4 flex gap-2 overflow-x-auto pb-1"
+          className="-mx-6 mt-4 flex gap-2 overflow-x-auto px-6 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           role="tablist"
           aria-label="Exercises"
           onKeyDown={onTabKey}
@@ -123,9 +151,7 @@ export default function ProgressPage() {
               aria-controls="progress-panel"
               tabIndex={e.id === selectedId ? 0 : -1}
               onClick={() => choose(e.id)}
-              className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${
-                e.id === selectedId ? "bg-red-600 text-white" : "bg-zinc-900 text-zinc-300"
-              }`}
+              className="chip"
             >
               {e.name}
             </button>
@@ -133,55 +159,82 @@ export default function ProgressPage() {
         </div>
       )}
 
+      {exercises && exercises.length > 0 && !(unit && points) && !error && !settingsFailed && (
+        <p className="cap mt-6">Loading…</p>
+      )}
+
       {selected && unit && points && (
         <section id="progress-panel" role="tabpanel" aria-labelledby={`tab-${selected.id}`}>
-          <p className="mb-2 text-sm text-zinc-400">
-            {plural(points.length, "session")}
-            {change !== null && (
-              <span
-                className={`ml-2 font-semibold ${change >= 0 ? "text-green-400" : "text-red-400"}`}
-              >
-                {change >= 0 ? "+" : ""}
-                {change}% since the first
-              </span>
+          <div className="mt-6">
+            {headline && (
+              <>
+                <p>
+                  <span className="num-xl">{headline}</span>{" "}
+                  <span className="num text-sm text-muted">{headlineUnit}</span>
+                </p>
+                <p className="cap mt-1.5">Est. one rep max</p>
+              </>
             )}
-          </p>
-          {points.length > 1 ? (
-            <ProgressChart points={points} unit={unit} />
-          ) : (
-            <p className="mb-3 text-sm text-zinc-500">
-              One session so far. The chart starts with the second.
+            <p className={`sec ${headline ? "mt-3" : ""}`}>
+              <span className="num">{points.length}</span>{" "}
+              {points.length === 1 ? "session" : "sessions"}
+              {change !== null && (
+                <span className={`ml-2 font-medium ${change >= 0 ? "text-good" : "text-ink-2"}`}>
+                  <span className="num">
+                    {change >= 0 ? "+" : ""}
+                    {change}%
+                  </span>{" "}
+                  since the first
+                </span>
+              )}
             </p>
+          </div>
+          {points.length > 1 ? (
+            <div className="mt-4">
+              <ProgressChart points={points} unit={unit} />
+            </div>
+          ) : (
+            <p className="sec mt-4">One session so far. The chart starts with the second.</p>
           )}
-          <table className="mt-4 w-full text-sm">
-            <thead className="text-left text-xs tracking-widest text-zinc-500 uppercase">
-              <tr>
-                <th className="py-1 font-semibold">Session</th>
-                <th className="py-1 font-semibold">Top set</th>
-                <th className="py-1 font-semibold">Est. 1RM</th>
-                <th className="py-1 text-right font-semibold">Volume</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...points].reverse().map((p) => (
-                <tr key={p.workout_id} className="border-t border-zinc-900">
-                  <td className="py-2">
-                    {longDate(p.started_at)}
-                    {p.in_progress && (
-                      <span className="ml-2 text-xs text-zinc-500">in progress</span>
-                    )}
-                  </td>
-                  <td className="py-2">{formatWeight(p.top_weight_kg, unit)}</td>
-                  <td className="py-2">{formatWeight(p.best_e1rm_kg, unit)}</td>
-                  <td className="py-2 text-right text-zinc-400">
-                    {plural(p.sets, "set")} · {formatWeight(p.volume_kg, unit)}
-                  </td>
+          {/* a very wide row (quarter kilos on a small phone) scrolls here, not the page */}
+          <div className="-mx-6 mt-6 overflow-x-auto px-6">
+            <table className="w-full text-sm leading-5">
+              <thead>
+                <tr className="border-b border-ink">
+                  <th className="cap py-1.5 pr-2 text-left whitespace-nowrap">Session</th>
+                  <th className="cap py-1.5 pr-2 text-left whitespace-nowrap">Top set</th>
+                  <th className="cap py-1.5 pr-2 text-left whitespace-nowrap">Est. 1RM</th>
+                  <th className="cap py-1.5 text-right whitespace-nowrap">Volume</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {[...points].reverse().map((p) => (
+                  <tr key={p.workout_id} className="border-b border-rule">
+                    <td className="py-2.5 pr-2 align-baseline">
+                      <span className="whitespace-nowrap">{longDate(p.started_at)}</span>
+                      {p.in_progress && <span className="tag ml-2">in progress</span>}
+                    </td>
+                    <td className="num py-2.5 pr-2 align-baseline text-[13px] whitespace-nowrap">
+                      {formatWeight(p.top_weight_kg, unit)}
+                    </td>
+                    <td className="num py-2.5 pr-2 align-baseline text-[13px] whitespace-nowrap">
+                      {formatWeight(p.best_e1rm_kg, unit)}
+                    </td>
+                    <td className="py-2.5 text-right align-baseline whitespace-nowrap">
+                      <span className="num block text-[13px] text-ink-2">
+                        {formatWeight(p.volume_kg, unit)}
+                      </span>
+                      <span className="block text-xs leading-4 text-muted">
+                        {plural(p.sets, "set")}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
-    </main>
+    </Page>
   );
 }

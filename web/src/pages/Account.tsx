@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { LogOut } from "lucide-react";
 import { apiGet } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
+import Page from "../ui/Page";
+import Section from "../ui/Section";
 
 type Me = {
   id: string;
@@ -10,6 +12,8 @@ type Me = {
   share_numbers: boolean;
   email: string | null;
 };
+
+const UNIT_NAMES = { lb: "Pounds (lb)", kg: "Kilograms (kg)" };
 
 export default function Account() {
   const [me, setMe] = useState<Me | null>(null);
@@ -28,31 +32,38 @@ export default function Account() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-zinc-950 p-4 text-zinc-100">
-      <header className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Your account</h1>
-        <Link to="/" className="text-sm text-zinc-400">
-          Home
-        </Link>
-      </header>
-      {error && <p className="text-red-400">Could not load your profile.</p>}
-      {me && (
-        <dl className="mb-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-          <dt className="text-zinc-500">Name</dt>
-          <dd className="font-semibold">{me.display_name}</dd>
-          <dt className="text-zinc-500">Email</dt>
-          <dd>{me.email}</dd>
-          <dt className="text-zinc-500">Units</dt>
-          <dd>{me.weight_unit}</dd>
-        </dl>
+    <Page title="Your account" eyebrow="Account">
+      {error && (
+        <p role="alert" className="alert mt-5">
+          Could not load your profile.
+        </p>
       )}
-      <button
-        type="button"
-        onClick={logOut}
-        className="rounded-full border border-zinc-700 px-5 py-2 text-sm font-semibold"
-      >
-        Log out
-      </button>
-    </main>
+      {me && (
+        <Section title="Profile">
+          <dl>
+            <div className="row">
+              <dt className="cap flex-none">Name</dt>
+              <dd className="min-w-0 text-right text-base font-medium break-words">
+                {me.display_name}
+              </dd>
+            </div>
+            <div className="row">
+              <dt className="cap flex-none">Email</dt>
+              <dd className="min-w-0 text-right text-base break-words">{me.email}</dd>
+            </div>
+            <div className="row">
+              <dt className="cap flex-none">Units</dt>
+              <dd className="text-right text-base">{UNIT_NAMES[me.weight_unit]}</dd>
+            </div>
+          </dl>
+        </Section>
+      )}
+      <div className="mt-8">
+        <button type="button" onClick={logOut} className="btn-quiet">
+          <LogOut size={18} strokeWidth={1.75} aria-hidden="true" />
+          Log out
+        </button>
+      </div>
+    </Page>
   );
 }

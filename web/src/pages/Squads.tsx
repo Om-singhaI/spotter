@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import { ApiError, apiGet, apiPost } from "../lib/api";
 import { plural, type SquadSummary } from "../squads/types";
+import Page from "../ui/Page";
+import Section from "../ui/Section";
 
 type LoadState = "loading" | "ready" | "error";
-
-const pill = "min-h-11 rounded-full px-6 py-3 font-semibold disabled:opacity-60";
-const field =
-  "min-h-11 w-full rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 outline-none focus:border-zinc-400";
 
 export default function SquadsPage() {
   const [squads, setSquads] = useState<SquadSummary[]>([]);
@@ -95,54 +94,42 @@ export default function SquadsPage() {
           .join(" ");
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-zinc-950 p-4 text-zinc-100">
-      <header className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Squads</h1>
-        <Link to="/" className="text-sm text-zinc-400">
-          Home
-        </Link>
-      </header>
-
-      <p role="status" className="mb-3 min-h-5 text-sm text-zinc-400">
+    <Page title="Squads" eyebrow="Train together">
+      <p role="status" className="sec mt-3 min-h-5">
         {status}
       </p>
 
       {state === "error" && (
-        <p role="alert" className="mb-3 text-red-400">
+        <p role="alert" className="alert mt-3">
           Could not load your squads.{" "}
-          <button type="button" onClick={load} className="underline">
+          <button type="button" onClick={load} className="link -my-3 py-3">
             Retry
           </button>
         </p>
       )}
 
       {squads.length > 0 && (
-        <ul className="mb-6 flex flex-col gap-2" aria-label="Your squads">
-          {squads.map((s) => (
-            <li key={s.id}>
-              <Link
-                to={`/squads/${s.id}`}
-                className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-zinc-900 p-3"
-              >
-                <span className="min-w-0 truncate font-semibold">{s.name}</span>
-                <span className="shrink-0 text-sm text-zinc-400">
-                  {plural(s.member_count, "member")}
-                  {s.is_owner && (
-                    <span className="ml-2 rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">
-                      owner
-                    </span>
-                  )}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <Section title="Your squads">
+          <ul className="rows" aria-label="Your squads">
+            {squads.map((s) => (
+              <li key={s.id}>
+                <Link to={`/squads/${s.id}`} className="row-tap">
+                  <span className="min-w-0 truncate font-medium">{s.name}</span>
+                  <span className="flex flex-none items-center gap-2">
+                    <span className="sec">{plural(s.member_count, "member")}</span>
+                    {s.is_owner && <span className="tag">owner</span>}
+                    <ChevronRight size={18} className="text-muted" aria-hidden="true" />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
 
-      <section className="mb-6 rounded-2xl bg-zinc-900 p-4">
-        <h2 className="mb-2 text-lg font-bold">Create a squad</h2>
-        <form onSubmit={create} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
+      <Section title="Create a squad">
+        <form onSubmit={create} className="mt-4">
+          <label className="cap block">
             Squad name
             <input
               value={name}
@@ -150,34 +137,36 @@ export default function SquadsPage() {
               maxLength={60}
               autoCapitalize="words"
               placeholder="Tuesday crew"
-              className={field}
+              className="field"
             />
           </label>
           {createError && (
-            <p role="alert" className="text-sm text-red-400">
+            <p role="alert" className="alert mt-2">
               {createError}
             </p>
           )}
           <button
             type="submit"
             disabled={creating || name.trim().length === 0}
-            className={`${pill} self-start bg-red-600`}
+            className="btn-outline mt-4 w-full"
           >
             {creating ? "Creating…" : "Create"}
           </button>
         </form>
-      </section>
+      </Section>
 
-      <section className="rounded-2xl bg-zinc-900 p-4">
-        <h2 className="mb-2 text-lg font-bold">Join with a code</h2>
-        <form onSubmit={join} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
+      <Section title="Join with a code">
+        <form onSubmit={join} className="mt-4">
+          <label className="cap block">
             Join code
             <input
               value={code}
               onChange={(e) =>
                 setCode(
                   e.target.value
+                    // full width letters and digits, as a Japanese or Chinese keyboard types
+                    // them, fold to plain ones here just as the API folds them
+                    .normalize("NFKC")
                     .toUpperCase()
                     .replace(/[^A-Z0-9]/g, "")
                     .slice(0, 6),
@@ -189,23 +178,23 @@ export default function SquadsPage() {
               spellCheck={false}
               inputMode="text"
               placeholder="ABC234"
-              className={`${field} text-center font-mono text-lg tracking-widest`}
+              className="field num font-mono text-xl tracking-[0.14em] uppercase"
             />
           </label>
           {joinError && (
-            <p role="alert" className="text-sm text-red-400">
+            <p role="alert" className="alert mt-2">
               {joinError}
             </p>
           )}
           <button
             type="submit"
             disabled={joining || code.length !== 6}
-            className={`${pill} self-start border border-zinc-600`}
+            className="btn-outline mt-4 w-full"
           >
             {joining ? "Joining…" : "Join"}
           </button>
         </form>
-      </section>
-    </main>
+      </Section>
+    </Page>
   );
 }
