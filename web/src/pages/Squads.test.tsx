@@ -6,7 +6,7 @@ import App from "../App";
 import { fakeSession, state } from "../test/fakeSupabase";
 import { mockApi } from "../test/mockApi";
 import type { SquadDetail, SquadMember } from "../squads/types";
-import { relativeDay } from "../squads/types";
+import { initial, relativeDay, shortDate } from "../squads/types";
 
 const SQUAD_ID = "11111111-1111-4111-8111-111111111111";
 const ME = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -187,16 +187,48 @@ describe("SquadPage", () => {
   it("shows the roster with tags, counts, and when each member last trained", async () => {
     mockApi({ [`GET /squads/${SQUAD_ID}`]: () => detail });
     renderAt(`/squads/${SQUAD_ID}`);
-    const list = await screen.findByRole("list", { name: "Members" });
-    const rows = within(list).getAllByRole("listitem");
+    const table = await screen.findByRole("table", { name: "Members" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Member", "7 days", "PRs", "Last"]);
+    // the first row is the column heads
+    const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
+    const cells = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole("cell")
+        .map((td) => td.textContent);
     expect(within(rows[0]).getByText("Ana")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("you")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("owner")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("3 workouts · 1 PR")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("2 days ago")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("No workouts yet")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("You · Owner")).toBeInTheDocument();
+    expect(cells(rows[0])).toEqual(["3", "1", "2 days ago"]);
+    expect(within(rows[1]).getByText("Ben")).toBeInTheDocument();
+    expect(
+      within(rows[1]).getByText(`Joined ${shortDate("2026-11-01T10:00:00Z")}`),
+    ).toBeInTheDocument();
+    expect(cells(rows[1])).toEqual(["0", "0", "Never"]);
     expect(screen.queryByText(/Just you so far/)).toBeNull();
+  });
+
+  it("labels a plain member as You and the other person as Owner", async () => {
+    mockApi({
+      [`GET /squads/${SQUAD_ID}`]: () => ({
+        squad: { ...detail.squad, is_owner: false },
+        members: [
+          member({ display_name: "Ben", is_owner: true }),
+          member({ user_id: ME, display_name: "Ana", is_me: true }),
+        ],
+      }),
+    });
+    renderAt(`/squads/${SQUAD_ID}`);
+    const table = await screen.findByRole("table", { name: "Members" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("Owner")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("You")).toBeInTheDocument();
+    expect(within(table).queryByText("You · Owner")).toBeNull();
+    // the eyebrow only claims ownership for the owner
+    expect(screen.queryByText(/you own it/)).toBeNull();
   });
 
   it("shows a record earned in a workout that is still open", async () => {
@@ -207,8 +239,11 @@ describe("SquadPage", () => {
       }),
     });
     renderAt(`/squads/${SQUAD_ID}`);
-    const list = await screen.findByRole("list", { name: "Members" });
-    expect(within(list).getByText("1 PR")).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Members" });
+    const ben = within(table).getByRole("row", { name: /Ben/ });
+    const [workouts, records] = within(ben).getAllByRole("cell");
+    expect(workouts).toHaveTextContent(/^0$/);
+    expect(records).toHaveTextContent(/^1$/);
   });
 
   it("keeps the readable code out of the selectable text", async () => {
@@ -310,6 +345,19 @@ describe("SquadPage", () => {
     renderAt(`/squads/${SQUAD_ID}`);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load this squad.");
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+});
+
+describe("roster helpers", () => {
+  it("writes a join date as a short local month and day", () => {
+    expect(shortDate(new Date(2026, 9, 12, 12, 0, 0).toISOString())).toBe("Oct 12");
+    expect(shortDate(new Date(2026, 10, 1, 0, 30, 0).toISOString())).toBe("Nov 1");
+  });
+
+  it("takes the first character of a name for the square", () => {
+    expect(initial("Ana")).toBe("A");
+    expect(initial("  ben")).toBe("b");
+    expect(initial("")).toBe("?");
   });
 });
 

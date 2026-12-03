@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { ArrowRight, ChevronRight, Plus } from "lucide-react";
 import { apiGet, apiPost } from "../lib/api";
 import type { Unit } from "../lib/units";
 import { formatWeight } from "../lib/units";
 import ExercisePanel from "../workout/ExercisePanel";
 import ExercisePicker from "../workout/ExercisePicker";
+import Page from "../ui/Page";
+import Section from "../ui/Section";
 import {
   groupByExercise,
+  startedLabel,
   type CurrentWorkout,
   type ExercisePick,
   type WorkoutSet,
@@ -16,6 +19,9 @@ type Me = { weight_unit: Unit };
 type Summary = { exercises: number; sets: number; records: number; discarded: boolean };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const today = () =>
+  new Date().toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
 
 export default function WorkoutPage() {
   // null until the profile answers, so a kg lifter never sees or logs in pounds
@@ -100,25 +106,110 @@ export default function WorkoutPage() {
   const groups = groupByExercise(current?.sets ?? []);
   const ready = unit !== null;
 
+  const notice = error ? (
+    <p role="alert" className="alert mt-4">
+      {error}
+    </p>
+  ) : null;
+
+  if (workout && ready && selected) {
+    return (
+      <ExercisePanel
+        workoutId={workout.id}
+        exercise={selected}
+        unit={unit}
+        sets={(current?.sets ?? []).filter((s) => s.exercise_id === selected.id)}
+        onLogged={logged}
+        onDeleted={deleted}
+        onBack={() => setSelected(null)}
+        notice={notice}
+      />
+    );
+  }
+
+  if (workout && ready && picking) {
+    return (
+      <ExercisePicker
+        onPick={(ex) => {
+          setPicking(false);
+          setSelected(ex);
+        }}
+        onClose={() => setPicking(false)}
+        notice={notice}
+      />
+    );
+  }
+
+  if (workout) {
+    const started = startedLabel(workout.started_at);
+    return (
+      <Page
+        title="Workout"
+        eyebrow={`Started ${started}`}
+        action={
+          ready ? (
+            <button
+              type="button"
+              onClick={finish}
+              disabled={finishing}
+              className={`btn-outline ${confirmFinish ? "is-armed" : ""}`}
+            >
+              {confirmFinish ? "Tap again to finish" : "Finish workout"}
+            </button>
+          ) : undefined
+        }
+      >
+        {notice}
+        {!ready && !error && <p className="sec mt-4">Loading your settings…</p>}
+        {ready && (
+          <>
+            <Section title="Exercises">
+              <ul className="rows" aria-label="Exercises in this workout">
+                {groups.map((g) => (
+                  <li key={g.exercise.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(g.exercise)}
+                      className="row-tap py-2"
+                    >
+                      <span className="min-w-0 font-medium break-words">{g.exercise.name}</span>
+                      <span className="flex flex-none items-center gap-1.5">
+                        <span className="sec num">
+                          {plural(g.sets.length, "set")}
+                          {` · best ${formatWeight(Math.max(...g.sets.map((s) => s.weight_kg)), unit)}`}
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          strokeWidth={2}
+                          className="text-muted"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {groups.length === 0 && (
+                <p className="sec mt-3">Nothing logged yet. Add your first exercise.</p>
+              )}
+            </Section>
+            <button type="button" onClick={() => setPicking(true)} className="btn-primary mt-6">
+              Add exercise
+              <Plus size={20} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </Page>
+    );
+  }
+
   return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-zinc-950 p-4 text-zinc-100">
-      <header className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Workout</h1>
-        <Link to="/" className="text-sm text-zinc-400">
-          Home
-        </Link>
-      </header>
-
-      {error && (
-        <p role="alert" className="mb-3 text-red-400">
-          {error}
-        </p>
-      )}
-
-      {current && !workout && (
-        <section className="flex flex-col items-start gap-3">
+    <Page title="Workout" eyebrow={today()}>
+      {notice}
+      {current && (
+        <>
           {finished && (
-            <p role="status" className="text-zinc-300">
+            <p role="status" className="sec mt-4">
               {finished.discarded
                 ? "Nothing was logged, so nothing was saved."
                 : `Nice work. ${plural(finished.sets, "set")} across ${plural(finished.exercises, "exercise")}${
@@ -126,86 +217,12 @@ export default function WorkoutPage() {
                   }, saved.`}
             </p>
           )}
-          <button
-            type="button"
-            onClick={start}
-            disabled={starting}
-            className="min-h-11 rounded-full bg-red-600 px-6 py-3 font-semibold disabled:opacity-60"
-          >
+          <button type="button" onClick={start} disabled={starting} className="btn-primary mt-6">
             Start a workout
+            <ArrowRight size={20} strokeWidth={2} aria-hidden="true" />
           </button>
-        </section>
+        </>
       )}
-
-      {workout && !ready && !error && <p className="text-zinc-500">Loading your settings…</p>}
-
-      {workout && ready && selected && (
-        <ExercisePanel
-          workoutId={workout.id}
-          exercise={selected}
-          unit={unit}
-          sets={(current?.sets ?? []).filter((s) => s.exercise_id === selected.id)}
-          onLogged={logged}
-          onDeleted={deleted}
-          onBack={() => setSelected(null)}
-        />
-      )}
-
-      {workout && ready && !selected && picking && (
-        <ExercisePicker
-          onPick={(ex) => {
-            setPicking(false);
-            setSelected(ex);
-          }}
-          onClose={() => setPicking(false)}
-        />
-      )}
-
-      {workout && ready && !selected && !picking && (
-        <section className="flex flex-col gap-3">
-          <p className="text-sm text-zinc-500">
-            Started{" "}
-            {new Date(workout.started_at).toLocaleTimeString([], {
-              hour: "numeric",
-              minute: "2-digit",
-            })}
-          </p>
-          <ul className="flex flex-col gap-2" aria-label="Exercises in this workout">
-            {groups.map((g) => (
-              <li key={g.exercise.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelected(g.exercise)}
-                  className="flex min-h-11 w-full items-center justify-between rounded-xl bg-zinc-900 p-3 text-left"
-                >
-                  <span className="font-semibold">{g.exercise.name}</span>
-                  <span className="text-sm text-zinc-400">
-                    {plural(g.sets.length, "set")}
-                    {` · best ${formatWeight(Math.max(...g.sets.map((s) => s.weight_kg)), unit)}`}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            onClick={() => setPicking(true)}
-            className="min-h-11 rounded-full bg-red-600 px-6 py-3 font-semibold"
-          >
-            Add exercise
-          </button>
-          <button
-            type="button"
-            onClick={finish}
-            disabled={finishing}
-            className={`mt-4 min-h-11 rounded-full border px-6 py-3 font-semibold disabled:opacity-60 ${
-              confirmFinish ? "border-red-500 text-red-400" : "border-zinc-700"
-            }`}
-          >
-            {confirmFinish ? "Tap again to finish" : "Finish workout"}
-          </button>
-        </section>
-      )}
-    </main>
+    </Page>
   );
 }

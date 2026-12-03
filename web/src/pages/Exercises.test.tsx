@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { AuthProvider } from "../auth/AuthProvider";
+import { fakeSession, state } from "../test/fakeSupabase";
 import ExercisesPage, { type Exercise } from "./Exercises";
 
 const bench: Exercise = {
@@ -27,12 +29,25 @@ function mockSearch(exercises: Exercise[]) {
 function renderPage() {
   return render(
     <MemoryRouter>
-      <ExercisesPage />
+      <AuthProvider>
+        <ExercisesPage />
+      </AuthProvider>
     </MemoryRouter>,
   );
 }
 
 describe("ExercisesPage", () => {
+  it("gives a visitor a way back to the front page, and a signed in lifter none", async () => {
+    mockSearch([bench]);
+    const visitor = renderPage();
+    expect(await screen.findByRole("link", { name: "Spotter" })).toHaveAttribute("href", "/");
+    visitor.unmount();
+    state.session = fakeSession();
+    renderPage();
+    expect(await screen.findByText("Barbell Bench Press")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Spotter" })).toBeNull();
+  });
+
   it("loads the library and shows a result with its muscles and equipment", async () => {
     const fetchMock = mockSearch([bench]);
     renderPage();

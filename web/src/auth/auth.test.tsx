@@ -29,7 +29,7 @@ describe("auth", () => {
     expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
   });
 
-  it("logs in and lands on the account page with the profile", async () => {
+  it("logs in and lands on Home, greeted by name", async () => {
     mockApi({
       id: "x",
       display_name: "Ana",
@@ -46,11 +46,27 @@ describe("auth", () => {
       email: "ana@example.com",
       password: "correct horse",
     });
-    expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
-    expect(await screen.findByText("Ana")).toBeInTheDocument();
-    // the profile request carried the session token
+    expect(await screen.findByRole("heading", { name: /, Ana\.$/ })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    // the requests Home makes carried the session token
     const [, init] = vi.mocked(fetch).mock.calls.at(-1)!;
     expect((init as RequestInit).headers).toEqual({ Authorization: "Bearer fake-access-token" });
+  });
+
+  it("returns to the page the guard caught after logging in", async () => {
+    mockApi({
+      id: "x",
+      display_name: "Ana",
+      weight_unit: "lb",
+      share_numbers: false,
+      email: "ana@example.com",
+    });
+    renderAt("/account");
+    await screen.findByRole("heading", { name: "Log in" });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
   });
 
   it("shows the login error from Supabase", async () => {
@@ -87,7 +103,7 @@ describe("auth", () => {
       password: "long enough",
       options: { data: { display_name: "Ben" }, emailRedirectTo: "http://localhost:3000/login" },
     });
-    expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /, Ben\.$/ })).toBeInTheDocument();
   });
 
   it("skips the login form when already signed in", async () => {
@@ -100,7 +116,7 @@ describe("auth", () => {
       email: "ana@example.com",
     });
     renderAt("/login");
-    expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /, Ana\.$/ })).toBeInTheDocument();
   });
 
   it("logs out and goes home", async () => {

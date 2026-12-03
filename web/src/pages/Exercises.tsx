@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Search } from "lucide-react";
 import { apiGet } from "../lib/api";
+import { useAuth } from "../auth/AuthProvider";
+import Page from "../ui/Page";
 
 export type Exercise = {
   id: string;
@@ -19,19 +21,22 @@ const MAX_QUERY = 60;
 
 function Thumb({ path }: { path: string | undefined }) {
   const [failed, setFailed] = useState(false);
-  if (!path || failed) return <div className="h-14 w-14 shrink-0 rounded-lg bg-zinc-800" />;
+  if (!path || failed) {
+    return <div className="h-12 w-12 shrink-0 rounded-md border border-rule-2 bg-paper-2" />;
+  }
   return (
     <img
       src={IMAGE_BASE + path}
       alt=""
       loading="lazy"
       onError={() => setFailed(true)}
-      className="h-14 w-14 shrink-0 rounded-lg object-cover"
+      className="h-12 w-12 shrink-0 rounded-md border border-rule-2 object-cover"
     />
   );
 }
 
 export default function ExercisesPage() {
+  const { session, loading } = useAuth();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Exercise[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -66,43 +71,46 @@ export default function ExercisesPage() {
           : `${results.length} exercises`;
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-zinc-950 p-4 text-zinc-100">
-      <header className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Exercises</h1>
-        <Link to="/" className="text-sm text-zinc-400">
-          Home
-        </Link>
-      </header>
-      <input
-        type="search"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        maxLength={MAX_QUERY}
-        placeholder="Search by name or muscle"
-        aria-label="Search exercises"
-        autoFocus
-        className="mb-3 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-base outline-none focus:border-zinc-600"
-      />
-      <p
-        role="status"
-        aria-live="polite"
-        className={`mb-3 text-sm ${state === "error" ? "text-red-400" : "text-zinc-500"}`}
-      >
+    <Page
+      title="Exercises"
+      eyebrow="Library"
+      // signed in lifters have the tab bar; a visitor needs a way back to the front page
+      back={!loading && !session ? { label: "Spotter", to: "/" } : undefined}
+    >
+      <div className="relative mt-5">
+        <Search
+          size={18}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-muted"
+        />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          maxLength={MAX_QUERY}
+          placeholder="Search by name or muscle"
+          aria-label="Search exercises"
+          autoFocus
+          className="field pl-7"
+        />
+      </div>
+      <p role="status" aria-live="polite" className={`mt-3 ${state === "error" ? "alert" : "cap"}`}>
         {status}
       </p>
-      <ul aria-label="Exercises" aria-busy={state === "loading"} className="flex flex-col gap-2">
+      <ul aria-label="Exercises" aria-busy={state === "loading"} className="rows">
         {results.map((ex) => (
-          <li key={ex.id} className="flex items-center gap-3 rounded-xl bg-zinc-900 p-3">
+          <li key={ex.id} className="gap-3 py-2">
             <Thumb path={ex.images[0]} />
-            <div className="min-w-0">
-              <p className="truncate font-semibold">{ex.name}</p>
-              <p className="truncate text-sm text-zinc-400">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{ex.name}</p>
+              <p className="sec truncate">
                 {[ex.primary_muscles.join(", "), ex.equipment].filter(Boolean).join(" · ")}
               </p>
             </div>
           </li>
         ))}
       </ul>
-    </main>
+    </Page>
   );
 }

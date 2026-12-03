@@ -1,10 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, Search } from "lucide-react";
 import { apiGet } from "../lib/api";
+import Page from "../ui/Page";
 import type { ExercisePick } from "./types";
 
-type Props = { onPick: (exercise: ExercisePick) => void; onClose: () => void };
+type Props = {
+  onPick: (exercise: ExercisePick) => void;
+  onClose: () => void;
+  // the workout page's own error line, shown under the title
+  notice?: ReactNode;
+};
 
-export default function ExercisePicker({ onPick, onClose }: Props) {
+export default function ExercisePicker({ onPick, onClose, notice }: Props) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ExercisePick[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -37,38 +44,43 @@ export default function ExercisePicker({ onPick, onClose }: Props) {
           : "";
 
   return (
-    <section className="rounded-2xl bg-zinc-900 p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-semibold">Add an exercise</h2>
-        <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm text-zinc-400">
-          Cancel
-        </button>
+    <Page title="Add an exercise" back={{ label: "Workout", onClick: onClose }}>
+      {notice}
+      <div className="relative mt-5">
+        <Search
+          size={20}
+          strokeWidth={2}
+          className="pointer-events-none absolute top-1/2 left-0 -translate-y-1/2 text-muted"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search the library"
+          aria-label="Search the library"
+          autoFocus
+          className="field pl-8"
+        />
       </div>
-      <input
-        type="search"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search the library"
-        aria-label="Search the library"
-        autoFocus
-        className="mb-2 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-3 text-base outline-none focus:border-zinc-600"
-      />
-      <p role="status" aria-live="polite" className="mb-1 min-h-5 text-sm text-zinc-500">
+      <p role="status" aria-live="polite" className="cap mt-3 min-h-4">
         {status}
       </p>
-      <ul className="flex flex-col gap-1" aria-busy={state === "loading"}>
+      <ul className="rows mt-1" aria-busy={state === "loading"}>
         {results.map((ex) => (
           <li key={ex.id}>
-            <button
-              type="button"
-              onClick={() => onPick(ex)}
-              className="min-h-11 w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-800"
-            >
-              {ex.name}
+            <button type="button" onClick={() => onPick(ex)} className="row-tap py-2">
+              <span className="min-w-0 font-medium break-words">{ex.name}</span>
+              <ChevronRight
+                size={18}
+                strokeWidth={2}
+                className="flex-none text-muted"
+                aria-hidden="true"
+              />
             </button>
           </li>
         ))}
       </ul>
-    </section>
+    </Page>
   );
 }

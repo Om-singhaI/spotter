@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { ArrowUp, Check } from "lucide-react";
 import { apiDelete, apiGet, apiPost } from "../lib/api";
 import { formatWeight, fromKg, type Unit } from "../lib/units";
+import Page from "../ui/Page";
+import Stepper from "../ui/Stepper";
 import { recordLabels, type Best, type ExercisePick, type WorkoutSet } from "./types";
 
 type Props = {
@@ -12,22 +15,37 @@ type Props = {
   onLogged: (set: WorkoutSet) => void;
   onDeleted: (setId: string) => void;
   onBack: () => void;
+  // the workout page's own error line, shown under the title
+  notice?: ReactNode;
 };
 
-function SetLine({ set, unit, faded }: { set: WorkoutSet; unit: Unit; faded?: boolean }) {
+// One line of the ledger: the set number, what was lifted, then its marks on the right.
+const rowGrid = "grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-2";
+// an inline button inside a sentence, with a 44 px target that does not stretch the line
+const inlineLink = "link -my-3 inline-flex min-h-11 items-center px-1.5";
+
+function SetIndex({ n }: { n: number }) {
+  return <span className="num text-[13px] leading-5 text-muted">{n}</span>;
+}
+
+function SetText({ set, unit }: { set: WorkoutSet; unit: Unit }) {
   return (
-    <span className={faded ? "text-zinc-500" : ""}>
+    <span className="num text-base leading-5 font-medium">
       {formatWeight(set.weight_kg, unit)} × {set.reps}
-      {set.is_warmup && <span className="ml-2 text-xs text-zinc-500">warmup</span>}
+    </span>
+  );
+}
+
+function SetMarks({ set, faded }: { set: WorkoutSet; faded?: boolean }) {
+  return (
+    <>
+      {set.is_warmup && <span className="tag">warmup</span>}
       {set.records.length > 0 && (
-        <span
-          title={recordLabels(set.records)}
-          className={`ml-2 rounded px-1.5 py-0.5 text-xs font-bold ${faded ? "bg-zinc-800 text-zinc-400" : "bg-red-600 text-white"}`}
-        >
+        <span title={recordLabels(set.records)} className={`pr ${faded ? "is-past" : ""}`}>
           PR<span className="sr-only">: {recordLabels(set.records)}</span>
         </span>
       )}
-    </span>
+    </>
   );
 }
 
@@ -39,6 +57,7 @@ export default function ExercisePanel({
   onLogged,
   onDeleted,
   onBack,
+  notice,
 }: Props) {
   const [ghost, setGhost] = useState<WorkoutSet[] | "error" | null>(null);
   const [best, setBest] = useState<Best | null | "error" | undefined>(undefined);
@@ -146,34 +165,37 @@ export default function ExercisePanel({
     .filter((s) => !s.is_warmup && s.weight_kg > 0)
     .reduce((m, s) => Math.max(m, s.e1rm_kg), 0);
 
-  const inputClass =
-    "w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-3 text-center text-lg outline-none focus:border-zinc-600";
+  const ghostDay =
+    Array.isArray(ghost) && ghost.length > 0
+      ? new Date(ghost[0].performed_at).toLocaleDateString([], {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        })
+      : null;
+  const ghostNote = "sec border-b border-dashed border-rule py-2.5";
 
   return (
-    <section className="rounded-2xl bg-zinc-900 p-4">
-      <div className="mb-1 flex items-center justify-between">
-        <h2 className="text-lg font-bold">{exercise.name}</h2>
-        <span className="flex items-center gap-1">
-          <Link
-            to={`/progress?exercise=${encodeURIComponent(exercise.id)}`}
-            className="flex min-h-11 items-center px-3 text-sm text-zinc-400"
-          >
-            Chart
-          </Link>
-          <button type="button" onClick={onBack} className="min-h-11 px-3 text-sm text-zinc-400">
-            Done
-          </button>
-        </span>
-      </div>
+    <Page
+      title={exercise.name}
+      eyebrow="Exercise"
+      back={{ label: "Workout", onClick: onBack }}
+      action={
+        <Link to={`/progress?exercise=${encodeURIComponent(exercise.id)}`} className="btn-outline">
+          Chart
+        </Link>
+      }
+    >
+      {notice}
 
-      <p className="mb-3 text-sm text-zinc-400">
+      <p className="sec mt-2 min-h-5">
         <span className="sr-only">Estimated one rep max: </span>
         {best === undefined ? (
-          " "
+          "\u00a0"
         ) : best === "error" ? (
           <>
             Could not load your best.{" "}
-            <button type="button" onClick={loadBest} className="underline">
+            <button type="button" onClick={loadBest} className={inlineLink}>
               Retry
             </button>
           </>
@@ -183,109 +205,127 @@ export default function ExercisePanel({
           `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
         )}
         {todayBest > 0 && (
-          <span className="ml-2 text-zinc-300">· today {formatWeight(todayBest, unit)}</span>
+          <span className="ml-2 text-ink">· today {formatWeight(todayBest, unit)}</span>
         )}
       </p>
 
-      <h3 className="text-xs font-semibold tracking-widest text-zinc-500 uppercase">Last time</h3>
-      {ghost === null ? (
-        <p role="status" className="mb-3 text-sm text-zinc-500">
-          Loading…
-        </p>
-      ) : ghost === "error" ? (
-        <p role="status" className="mb-3 text-sm text-zinc-500">
-          Could not load last session.{" "}
-          <button type="button" onClick={loadGhost} className="underline">
-            Retry
-          </button>
-        </p>
-      ) : ghost.length === 0 ? (
-        <p role="status" className="mb-3 text-sm text-zinc-500">
-          First time doing this. Set the bar.
-        </p>
-      ) : (
-        <ol className="mb-3 flex flex-col gap-1 text-sm" aria-label="Last session">
-          {ghost.map((s, i) => (
-            <li key={s.id} className="flex gap-3">
-              <span className="w-5 text-zinc-600">{i + 1}</span>
-              <SetLine set={s} unit={unit} faded />
+      <div className="mt-5 border-t border-ink">
+        <h2 className="cap pt-2.5 pb-0.5">Last time{ghostDay && ` · ${ghostDay}`}</h2>
+        {ghost === null ? (
+          <p role="status" className={ghostNote}>
+            Loading…
+          </p>
+        ) : ghost === "error" ? (
+          <p role="status" className={ghostNote}>
+            Could not load last session.{" "}
+            <button type="button" onClick={loadGhost} className={inlineLink}>
+              Retry
+            </button>
+          </p>
+        ) : ghost.length === 0 ? (
+          <p role="status" className={ghostNote}>
+            First time doing this. Set the bar.
+          </p>
+        ) : (
+          <ol aria-label="Last session">
+            {ghost.map((s, i) => (
+              <li
+                key={s.id}
+                className={`${rowGrid} min-h-10 border-b border-dashed border-rule text-muted`}
+              >
+                <SetIndex n={i + 1} />
+                <SetText set={s} unit={unit} />
+                <span className="flex items-center gap-2">
+                  <SetMarks set={s} faded />
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        <h2 className="cap mt-1 pt-2.5 pb-0.5 text-ink">Today</h2>
+        <ol aria-label="Today">
+          {sets.map((s, i) => (
+            <li key={s.id} className={`${rowGrid} min-h-11 border-b border-rule text-ink`}>
+              <SetIndex n={i + 1} />
+              <SetText set={s} unit={unit} />
+              <span className="flex items-center gap-2">
+                <SetMarks set={s} />
+                <button
+                  type="button"
+                  onClick={() => remove(s)}
+                  disabled={removing === s.id}
+                  aria-label={
+                    confirming === s.id ? `Confirm removing set ${i + 1}` : `Remove set ${i + 1}`
+                  }
+                  className={`btn-quiet -mr-2.5 ml-0 ${confirming === s.id ? "is-armed" : ""}`}
+                >
+                  {confirming === s.id ? "sure?" : "remove"}
+                </button>
+              </span>
             </li>
           ))}
         </ol>
-      )}
+      </div>
 
-      <h3 className="text-xs font-semibold tracking-widest text-zinc-500 uppercase">Today</h3>
-      <ol className="mb-3 flex flex-col gap-1 text-sm" aria-label="Today">
-        {sets.map((s, i) => (
-          <li key={s.id} className="flex items-center gap-3">
-            <span className="w-5 text-zinc-600">{i + 1}</span>
-            <SetLine set={s} unit={unit} />
-            <button
-              type="button"
-              onClick={() => remove(s)}
-              disabled={removing === s.id}
-              aria-label={
-                confirming === s.id ? `Confirm removing set ${i + 1}` : `Remove set ${i + 1}`
-              }
-              className={`ml-auto min-h-11 min-w-11 px-3 text-sm ${confirming === s.id ? "text-red-400" : "text-zinc-400"}`}
-            >
-              {confirming === s.id ? "sure?" : "remove"}
-            </button>
-          </li>
-        ))}
-      </ol>
-
-      <form onSubmit={logSet} className="flex items-end gap-2">
-        <label className="flex-1 text-xs text-zinc-400">
-          Weight ({unit})
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="any"
-            value={weight}
-            onChange={(e) => setWeight(e.target.value)}
-            required
-            className={inputClass}
-          />
-        </label>
-        <label className="flex-1 text-xs text-zinc-400">
-          Reps
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={1000}
-            value={reps}
-            onChange={(e) => setReps(e.target.value)}
-            required
-            className={inputClass}
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="min-h-11 rounded-xl bg-red-600 px-4 py-3 font-semibold disabled:opacity-60"
-        >
-          Log set
-        </button>
-      </form>
-      <label className="mt-2 flex min-h-11 items-center gap-2 text-xs text-zinc-400">
-        <input type="checkbox" checked={warmup} onChange={(e) => setWarmup(e.target.checked)} />
-        warmup set
-      </label>
       <p
         role="status"
         aria-live="polite"
-        className={`mt-2 rounded-xl px-3 py-2 text-sm font-semibold text-red-300 ${celebrate ? "bg-red-600/20" : "sr-only"}`}
+        className={
+          celebrate
+            ? "mt-3 flex min-h-11 items-center gap-2 text-sm leading-5 font-semibold text-accent"
+            : "sr-only"
+        }
       >
+        {celebrate && (
+          <ArrowUp size={18} strokeWidth={2.25} className="flex-none" aria-hidden="true" />
+        )}
         {celebrate ? `New record: ${celebrate}` : ""}
       </p>
+
+      <form onSubmit={logSet}>
+        <div className="mt-3 grid grid-cols-2 gap-4">
+          <Stepper
+            label={`Weight (${unit})`}
+            step={unit === "lb" ? 5 : 2.5}
+            stepLabel={unit === "lb" ? "5 lb" : "2.5 kg"}
+            inputMode="decimal"
+            inputStep="any"
+            min={0}
+            value={weight}
+            onChange={setWeight}
+          />
+          <Stepper
+            label="Reps"
+            step={1}
+            stepLabel="1 rep"
+            inputMode="numeric"
+            inputStep="1"
+            min={1}
+            max={1000}
+            value={reps}
+            onChange={setReps}
+          />
+        </div>
+        <label className="sec mt-2 flex min-h-11 items-center gap-2.5">
+          <input
+            type="checkbox"
+            checked={warmup}
+            onChange={(e) => setWarmup(e.target.checked)}
+            className="size-[18px] flex-none accent-ink"
+          />
+          warmup set
+        </label>
+        <button type="submit" disabled={busy} className="btn-primary mt-2">
+          Log set
+          <Check size={20} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </form>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-red-400">
+        <p role="alert" className="alert mt-3">
           {error}
         </p>
       )}
-    </section>
+    </Page>
   );
 }

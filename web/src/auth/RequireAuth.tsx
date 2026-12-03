@@ -13,7 +13,7 @@ export default function RequireAuth() {
     if (session) hadSession.current = true;
   }, [session]);
 
-  if (loading) return <p className="p-6 text-zinc-500">Loading…</p>;
+  if (loading) return <p className="cap p-6">Loading…</p>;
   if (!session) {
     return hadSession.current ? (
       <Navigate to="/" replace />
