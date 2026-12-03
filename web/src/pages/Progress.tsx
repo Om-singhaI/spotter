@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiGet } from "../lib/api";
-import { formatWeight, type Unit } from "../lib/units";
+import { formatLifted, formatWeight, type Unit } from "../lib/units";
 import ProgressChart from "../progress/ProgressChart";
 import type { ExerciseHistory, ProgressPoint } from "../progress/types";
 
@@ -139,9 +139,11 @@ export default function ProgressPage() {
             {plural(points.length, "session")}
             {change !== null && (
               <span
-                className={`ml-2 font-semibold ${change >= 0 ? "text-green-400" : "text-red-400"}`}
+                className={`ml-2 font-semibold ${
+                  change > 0 ? "text-green-400" : change < 0 ? "text-red-400" : "text-zinc-400"
+                }`}
               >
-                {change >= 0 ? "+" : ""}
+                {change > 0 ? "+" : ""}
                 {change}% since the first
               </span>
             )}
@@ -171,7 +173,7 @@ export default function ProgressPage() {
                       <span className="ml-2 text-xs text-zinc-500">in progress</span>
                     )}
                   </td>
-                  <td className="py-2">{formatWeight(p.top_weight_kg, unit)}</td>
+                  <td className="py-2">{formatLifted(p.top_weight_kg, unit)}</td>
                   <td className="py-2">{formatWeight(p.best_e1rm_kg, unit)}</td>
                   <td className="py-2 text-right text-zinc-400">
                     {plural(p.sets, "set")} · {formatWeight(p.volume_kg, unit)}

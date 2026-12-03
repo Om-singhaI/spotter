@@ -107,17 +107,21 @@ export async function squadDetail(userId: string, squadId: string): Promise<Squa
   `;
   if (!header) return null;
   const { created_by, ...squad } = header;
-  // records are counted per set, so one set that beat three kinds reads as one record
+  // Both workout figures go by when the sets were lifted, not by the Start or Finish tap, so
+  // a workout left open overnight still reads as the day it was trained. Records are counted
+  // per set, so one set that beat three kinds reads as one record.
   const members = await sql<SquadMember[]>`
     select m.user_id, p.display_name, m.joined_at,
            (m.user_id = ${userId}::uuid) as is_me,
            (m.user_id is not distinct from ${created_by}::uuid) as is_owner,
-           (select w.finished_at from public.workouts w
-              where w.user_id = m.user_id and w.finished_at is not null
-              order by w.started_at desc limit 1) as last_workout_at,
+           (select max(s.performed_at) from public.workout_sets s
+              join public.workouts w on w.id = s.workout_id
+              where s.user_id = m.user_id and w.finished_at is not null) as last_workout_at,
            (select count(*)::int from public.workouts w
               where w.user_id = m.user_id and w.finished_at is not null
-                and w.started_at >= now() - interval '7 days') as workouts_7d,
+                and exists (select 1 from public.workout_sets s
+                            where s.workout_id = w.id
+                              and s.performed_at >= now() - interval '7 days')) as workouts_7d,
            (select count(distinct r.set_id)::int from public.personal_records r
               where r.user_id = m.user_id and r.achieved_at >= now() - interval '7 days') as records_7d
     from public.squad_members m

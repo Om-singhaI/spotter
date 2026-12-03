@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fromKg, type Unit } from "../lib/units";
+import { fromKg, liftedFromKg, type Unit } from "../lib/units";
 import type { ProgressPoint } from "./types";
 
 type Props = { points: ProgressPoint[]; unit: Unit };
@@ -19,10 +19,12 @@ const shortDate = (iso: string) =>
 // Best estimated one rep max and top set per session, in the user's unit. The table
 // under the chart is the text alternative, so the SVG itself is presented as an image.
 export default function ProgressChart({ points, unit }: Props) {
+  // Keyed by the session's own start time. Keyed by the printed date, two sessions on one
+  // day shared a label and the tooltip showed the first one's numbers for both.
   const data = points.map((p) => ({
-    date: shortDate(p.started_at),
+    at: p.started_at,
     estimate: fromKg(p.best_e1rm_kg, unit),
-    top: fromKg(p.top_weight_kg, unit),
+    top: liftedFromKg(p.top_weight_kg, unit),
   }));
   return (
     <div
@@ -38,7 +40,8 @@ export default function ProgressChart({ points, unit }: Props) {
         >
           <CartesianGrid stroke="#27272a" vertical={false} />
           <XAxis
-            dataKey="date"
+            dataKey="at"
+            tickFormatter={shortDate}
             tick={{ fill: "#a1a1aa", fontSize: 11 }}
             tickLine={false}
             axisLine={false}
@@ -57,6 +60,7 @@ export default function ProgressChart({ points, unit }: Props) {
               fontSize: 12,
             }}
             labelStyle={{ color: "#a1a1aa" }}
+            labelFormatter={(at) => shortDate(String(at))}
             formatter={(value) => `${value} ${unit}`}
           />
           <Legend iconType="plainline" wrapperStyle={{ fontSize: 12, color: "#a1a1aa" }} />

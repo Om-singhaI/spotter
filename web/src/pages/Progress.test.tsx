@@ -166,6 +166,25 @@ describe("ProgressPage", () => {
     expect(screen.getByText("in progress")).toBeInTheDocument();
   });
 
+  it("does not call a small drop a gain", async () => {
+    mockApi({
+      "/me": () => me,
+      "/progress": () => ({ exercises: [squat] }),
+      "/exercises/Barbell_Squat/progress": () => ({
+        // 234.5 lb down to 233.5 lb is 0.4% lower, which rounds to zero
+        points: [
+          point("w1", "2026-10-01T18:00:00Z", 106.292, 86.183),
+          point("w2", "2026-10-08T18:00:00Z", 105.838, 90.718),
+        ],
+      }),
+    });
+    renderAt("/progress");
+    const line = await screen.findByText(/0% since the first/);
+    expect(line).not.toHaveTextContent("+");
+    expect(line).not.toHaveTextContent("-");
+    expect(line.className).not.toMatch(/green/);
+  });
+
   it("moves between exercises with the arrow keys", async () => {
     mockApi({
       "/me": () => me,

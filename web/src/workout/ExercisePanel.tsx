@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiDelete, apiGet, apiPost } from "../lib/api";
-import { formatWeight, fromKg, type Unit } from "../lib/units";
+import { formatLifted, formatWeight, liftedFromKg, type Unit } from "../lib/units";
 import { recordLabels, type Best, type ExercisePick, type WorkoutSet } from "./types";
 
 type Props = {
@@ -17,7 +17,7 @@ type Props = {
 function SetLine({ set, unit, faded }: { set: WorkoutSet; unit: Unit; faded?: boolean }) {
   return (
     <span className={faded ? "text-zinc-500" : ""}>
-      {formatWeight(set.weight_kg, unit)} × {set.reps}
+      {formatLifted(set.weight_kg, unit)} × {set.reps}
       {set.is_warmup && <span className="ml-2 text-xs text-zinc-500">warmup</span>}
       {set.records.length > 0 && (
         <span
@@ -85,7 +85,7 @@ export default function ExercisePanel({
   useEffect(() => {
     const source = sets.at(-1) ?? (Array.isArray(ghost) ? ghost[0] : undefined);
     if (source && weight === "" && reps === "") {
-      setWeight(String(fromKg(source.weight_kg, unit)));
+      setWeight(String(liftedFromKg(source.weight_kg, unit)));
       setReps(String(source.reps));
     }
     // only when a new source appears
@@ -180,7 +180,7 @@ export default function ExercisePanel({
         ) : best === null ? (
           "No estimated one rep max yet."
         ) : (
-          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
+          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatLifted(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
         )}
         {todayBest > 0 && (
           <span className="ml-2 text-zinc-300">· today {formatWeight(todayBest, unit)}</span>
