@@ -164,6 +164,9 @@ export default function SquadsPage() {
               onChange={(e) =>
                 setCode(
                   e.target.value
+                    // full width letters and digits, as a Japanese or Chinese keyboard types
+                    // them, fold to plain ones here just as the API folds them
+                    .normalize("NFKC")
                     .toUpperCase()
                     .replace(/[^A-Z0-9]/g, "")
                     .slice(0, 6),

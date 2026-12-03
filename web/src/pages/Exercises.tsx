@@ -18,6 +18,9 @@ const IMAGE_BASE =
   "https://raw.githubusercontent.com/yuhonas/free-exercise-db/f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5/exercises/";
 // Matches the API's limit on the q parameter.
 const MAX_QUERY = 60;
+// How many the list asks for. A full page means there are probably more, and the count
+// line says so instead of passing the page size off as the size of the library.
+const PAGE = 20;
 
 function Thumb({ path }: { path: string | undefined }) {
   const [failed, setFailed] = useState(false);
@@ -45,7 +48,7 @@ export default function ExercisesPage() {
     let active = true;
     const handle = setTimeout(() => {
       setState("loading");
-      apiGet<{ exercises: Exercise[] }>(`/exercises?q=${encodeURIComponent(q)}`)
+      apiGet<{ exercises: Exercise[] }>(`/exercises?limit=${PAGE}&q=${encodeURIComponent(q)}`)
         .then((data) => {
           if (!active) return;
           setResults(data.exercises);
@@ -68,7 +71,9 @@ export default function ExercisesPage() {
         ? "Loading…"
         : results.length === 0
           ? "Nothing matches that."
-          : `${results.length} exercises`;
+          : results.length === PAGE
+            ? `First ${PAGE} shown. Search to narrow it down.`
+            : `${results.length} ${results.length === 1 ? "exercise" : "exercises"}`;
 
   return (
     <Page

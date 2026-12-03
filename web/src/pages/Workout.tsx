@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, ChevronRight, Plus } from "lucide-react";
 import { apiGet, apiPost } from "../lib/api";
 import type { Unit } from "../lib/units";
@@ -34,15 +34,23 @@ export default function WorkoutPage() {
   const [finishing, setFinishing] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // kept apart from error, which the next tap clears: without the unit nothing can be
+  // logged, and that has to stay said until it loads
+  const [settingsFailed, setSettingsFailed] = useState(false);
 
-  useEffect(() => {
+  const loadUnit = useCallback(() => {
+    setSettingsFailed(false);
     apiGet<Me>("/me")
       .then((me) => setUnit(me.weight_unit))
-      .catch(() => setError("Could not load your settings."));
+      .catch(() => setSettingsFailed(true));
+  }, []);
+
+  useEffect(() => {
+    loadUnit();
     apiGet<CurrentWorkout>("/workouts/current")
       .then(setCurrent)
       .catch(() => setError("Could not load your workout."));
-  }, []);
+  }, [loadUnit]);
 
   async function start() {
     if (starting) return;
@@ -106,11 +114,23 @@ export default function WorkoutPage() {
   const groups = groupByExercise(current?.sets ?? []);
   const ready = unit !== null;
 
-  const notice = error ? (
-    <p role="alert" className="alert mt-4">
-      {error}
-    </p>
-  ) : null;
+  const notice = (
+    <>
+      {settingsFailed && (
+        <p role="alert" className="alert mt-4">
+          Could not load your settings.{" "}
+          <button type="button" onClick={loadUnit} className="link -my-3 py-3">
+            Retry
+          </button>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="alert mt-4">
+          {error}
+        </p>
+      )}
+    </>
+  );
 
   if (workout && ready && selected) {
     return (
@@ -160,7 +180,7 @@ export default function WorkoutPage() {
         }
       >
         {notice}
-        {!ready && !error && <p className="sec mt-4">Loading your settings…</p>}
+        {!ready && !settingsFailed && <p className="sec mt-4">Loading your settings…</p>}
         {ready && (
           <>
             <Section title="Exercises">

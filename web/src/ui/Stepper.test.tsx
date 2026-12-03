@@ -96,6 +96,13 @@ describe("Stepper", () => {
     expect(screen.getByText("Weight (lb) 140")).toHaveAttribute("aria-live", "polite");
   });
 
+  it("drops the nudge announcement once a value is typed over it", () => {
+    render(<Weight start="135" />);
+    plus();
+    fireEvent.change(screen.getByLabelText("Weight (lb)"), { target: { value: "225" } });
+    expect(screen.queryByText("Weight (lb) 140")).toBeNull();
+  });
+
   it("stops at the maximum", () => {
     render(<Weight start="998" max={1000} />);
     plus();

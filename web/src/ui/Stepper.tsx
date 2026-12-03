@@ -82,7 +82,11 @@ export default function Stepper({
           max={max}
           step={inputStep}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            // typing replaces whatever the last nudge announced
+            setSaid("");
+            onChange(e.target.value);
+          }}
           required
           style={{ fontSize }}
           className={`stepper-input num w-full min-w-0 bg-transparent text-center leading-[44px] font-medium tracking-[-0.03em] text-ink ${size}`}

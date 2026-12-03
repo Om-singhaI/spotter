@@ -140,6 +140,9 @@ describe("SquadsPage", () => {
     });
     renderAt("/squads");
     const input = (await screen.findByLabelText("Join code")) as HTMLInputElement;
+    // typed on a full width keyboard, the code still lands as plain letters and digits
+    fireEvent.change(input, { target: { value: "\uff21\uff22\uff23\uff12\uff13\uff14" } });
+    expect(input.value).toBe("ABC234");
     fireEvent.change(input, { target: { value: "abc 234" } });
     expect(input.value).toBe("ABC234");
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
@@ -193,6 +196,8 @@ describe("SquadPage", () => {
         .getAllByRole("columnheader")
         .map((th) => th.textContent),
     ).toEqual(["Member", "7 days", "PRs", "Last"]);
+    // the heads are short to leave the names room, so one line says what they count
+    expect(screen.getByText("Workouts and PRs, last 7 days")).toBeInTheDocument();
     // the first row is the column heads
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);

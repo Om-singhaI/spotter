@@ -20,24 +20,31 @@ export default function ProgressPage() {
   // kept apart from error, which every exercise switch clears: without the unit nothing on
   // this screen can be shown, and that has to stay said
   const [settingsFailed, setSettingsFailed] = useState(false);
+  // bumped by Retry, which asks for everything again
+  const [attempt, setAttempt] = useState(0);
+  // the link named a lift with nothing to chart, so another one is shown in its place
+  const [missed, setMissed] = useState(false);
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("exercise");
   const selectedTab = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    setSettingsFailed(false);
+    setError(null);
     apiGet<Me>("/me")
       .then((me) => setUnit(me.weight_unit))
       .catch(() => setSettingsFailed(true));
     apiGet<{ exercises: ExerciseHistory[] }>("/progress")
       .then((data) => setExercises(data.exercises))
       .catch(() => setError("Could not load your history."));
-  }, []);
+  }, [attempt]);
 
   // Fall back to the most recently trained exercise when none is chosen, or when the
   // link names one with no loaded sets yet.
   useEffect(() => {
     if (!exercises || exercises.length === 0) return;
     if (!exercises.some((e) => e.id === selectedId)) {
+      if (selectedId) setMissed(true);
       setParams({ exercise: exercises[0].id }, { replace: true });
     }
   }, [exercises, selectedId, setParams]);
@@ -53,7 +60,7 @@ export default function ProgressPage() {
     return () => {
       active = false;
     };
-  }, [selectedId]);
+  }, [selectedId, attempt]);
 
   useEffect(() => {
     // optional call: jsdom has no scrollIntoView
@@ -61,6 +68,7 @@ export default function ProgressPage() {
   }, [selectedId]);
 
   function choose(id: string) {
+    setMissed(false);
     setParams({ exercise: id }, { replace: true });
   }
 
@@ -71,6 +79,8 @@ export default function ProgressPage() {
     const next =
       exercises[(i + (e.key === "ArrowRight" ? 1 : -1) + exercises.length) % exercises.length];
     choose(next.id);
+    // focus moves with the selection, or the ring stays on a tab that is no longer chosen
+    document.getElementById(`tab-${next.id}`)?.focus();
     e.preventDefault();
   }
 
@@ -89,16 +99,27 @@ export default function ProgressPage() {
   const [headline, headlineUnit] =
     last && unit ? formatWeight(last.best_e1rm_kg, unit).split(" ") : [];
 
+  const retry = (
+    <button type="button" onClick={() => setAttempt((n) => n + 1)} className="link -my-3 py-3">
+      Retry
+    </button>
+  );
+
   return (
     <Page title="Progress" eyebrow="Your lifts">
       {settingsFailed && (
         <p role="alert" className="alert mt-4">
-          Could not load your settings.
+          Could not load your settings. {retry}
         </p>
       )}
       {error && (
         <p role="alert" className="alert mt-4">
-          {error}
+          {error} {retry}
+        </p>
+      )}
+      {missed && selected && (
+        <p role="status" className="sec mt-4">
+          Nothing to chart for that lift yet. Showing {selected.name}.
         </p>
       )}
 

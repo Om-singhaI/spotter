@@ -21,6 +21,9 @@ type Props = {
 
 // One line of the ledger: the set number, what was lifted, then its marks on the right.
 const rowGrid = "grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-2";
+// The API takes no weight above this, in either unit. Saying so on the field lets the
+// browser explain it, where a refused request could only say the set was not saved.
+const MAX_WEIGHT = 2000;
 // an inline button inside a sentence, with a 44 px target that does not stretch the line
 const inlineLink = "link -my-3 inline-flex min-h-11 items-center px-1.5";
 
@@ -284,7 +287,8 @@ export default function ExercisePanel({
       </p>
 
       <form onSubmit={logSet}>
-        <div className="mt-3 grid grid-cols-2 gap-4">
+        {/* side by side from 352 px; narrower than that the number would drop under 16 px */}
+        <div className="mt-3 grid grid-cols-1 gap-4 min-[352px]:grid-cols-2">
           <Stepper
             label={`Weight (${unit})`}
             step={unit === "lb" ? 5 : 2.5}
@@ -292,6 +296,7 @@ export default function ExercisePanel({
             inputMode="decimal"
             inputStep="any"
             min={0}
+            max={MAX_WEIGHT}
             value={weight}
             onChange={setWeight}
           />

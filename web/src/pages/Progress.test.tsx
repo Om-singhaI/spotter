@@ -204,6 +204,39 @@ describe("ProgressPage", () => {
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
+  it("says so when the link names a lift with nothing to chart, until a tab is chosen", async () => {
+    mockApi({
+      "/me": () => me,
+      "/progress": () => ({ exercises: [squat, bench] }),
+      "/exercises/Barbell_Squat/progress": () => ({ points: [] }),
+      "/exercises/Bench/progress": () => ({ points: [] }),
+    });
+    renderAt("/progress?exercise=Bench_Dips");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Nothing to chart for that lift yet. Showing Barbell Squat.",
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Bench Press" }));
+    await screen.findByRole("tab", { name: "Bench Press", selected: true });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("offers a retry when an exercise fails to load", async () => {
+    let asked = 0;
+    mockApi({
+      "/me": () => me,
+      "/progress": () => ({ exercises: [squat] }),
+      "/exercises/Barbell_Squat/progress": () => {
+        if (asked++ === 0) throw new Error("down");
+        return { points: [point("w1", "2026-10-01T18:00:00Z", 100, 80)] };
+      },
+    });
+    renderAt("/progress");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load that exercise.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("tabpanel")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("moves between exercises with the arrow keys", async () => {
     mockApi({
       "/me": () => me,
@@ -213,9 +246,10 @@ describe("ProgressPage", () => {
     });
     renderAt("/progress");
     const first = await screen.findByRole("tab", { name: "Barbell Squat", selected: true });
+    first.focus();
     fireEvent.keyDown(first.parentElement!, { key: "ArrowRight" });
-    expect(
-      await screen.findByRole("tab", { name: "Bench Press", selected: true }),
-    ).toBeInTheDocument();
+    const second = await screen.findByRole("tab", { name: "Bench Press", selected: true });
+    // focus goes with the selection, so the next arrow press starts from the chosen tab
+    expect(second).toHaveFocus();
   });
 });

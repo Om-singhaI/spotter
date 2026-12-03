@@ -69,6 +69,21 @@ describe("auth", () => {
     expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
   });
 
+  it("keeps the query string of the page the guard caught", async () => {
+    mockApi({ exercises: [], points: [] });
+    renderAt("/progress?exercise=Bench");
+    await screen.findByRole("heading", { name: "Log in" });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ana@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    await screen.findByRole("heading", { name: "Progress" });
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toContain(
+        "/api/exercises/Bench/progress",
+      ),
+    );
+  });
+
   it("shows the login error from Supabase", async () => {
     fake.auth.signInWithPassword.mockResolvedValueOnce({
       data: { session: null, user: null },

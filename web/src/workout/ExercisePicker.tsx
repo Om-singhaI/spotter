@@ -59,6 +59,7 @@ export default function ExercisePicker({ onPick, onClose, notice }: Props) {
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search the library"
           aria-label="Search the library"
+          maxLength={60}
           autoFocus
           className="field pl-8"
         />

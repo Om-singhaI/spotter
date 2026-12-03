@@ -266,6 +266,29 @@ describe("WorkoutPage", () => {
     renderWorkout();
     fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
     expect(await screen.findByText("Nothing matches that.")).toBeInTheDocument();
+    // the API refuses a longer search, so the box does not take one
+    expect(screen.getByLabelText("Search the library")).toHaveAttribute("maxlength", "60");
+  });
+
+  it("keeps saying the settings failed after Start a workout, and Retry loads them", async () => {
+    let asked = 0;
+    mockApi({
+      "GET /me": () => {
+        if (asked++ === 0) throw new Error("down");
+        return me;
+      },
+      "GET /workouts/current": () => ({ workout: null, sets: [] }),
+      "POST /workouts": () => ({ workout: WORKOUT, sets: [] }),
+    });
+    renderWorkout();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your settings.");
+    fireEvent.click(screen.getByRole("button", { name: "Start a workout" }));
+    await screen.findByText(/^Started /);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load your settings.");
+    expect(screen.queryByText("Loading your settings…")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Add exercise" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("celebrates a record, badges the set, and reloads the best line", async () => {

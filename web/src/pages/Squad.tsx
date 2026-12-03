@@ -174,13 +174,13 @@ export default function SquadPage() {
                 <th scope="col" className={`${headCell} text-left`}>
                   Member
                 </th>
-                <th scope="col" className={`${headCell} w-[52px] text-right min-[390px]:w-[68px]`}>
+                <th scope="col" className={`${headCell} w-[52px] text-right`}>
                   7 days
                 </th>
-                <th scope="col" className={`${headCell} w-9 text-right min-[390px]:w-11`}>
+                <th scope="col" className={`${headCell} w-9 text-right`}>
                   PRs
                 </th>
-                <th scope="col" className={`${headCell} w-[76px] text-right min-[390px]:w-[90px]`}>
+                <th scope="col" className={`${headCell} w-[76px] text-right`}>
                   Last
                 </th>
               </tr>
@@ -230,6 +230,7 @@ export default function SquadPage() {
               })}
             </tbody>
           </table>
+          <p className="cap mt-2.5">Workouts and PRs, last 7 days</p>
           {alone && <p className="sec mt-3">Just you so far. Share the code.</p>}
 
           <div className="mt-auto pt-8">
