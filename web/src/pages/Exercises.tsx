@@ -60,7 +60,7 @@ export default function ExercisesPage() {
     state === "error"
       ? "Could not reach the API."
       : state === "loading"
-        ? "Loading\u2026"
+        ? "Loading…"
         : results.length === 0
           ? "Nothing matches that."
           : `${results.length} exercises`;
@@ -97,7 +97,7 @@ export default function ExercisesPage() {
             <div className="min-w-0">
               <p className="truncate font-semibold">{ex.name}</p>
               <p className="truncate text-sm text-zinc-400">
-                {[ex.primary_muscles.join(", "), ex.equipment].filter(Boolean).join(" \u00b7 ")}
+                {[ex.primary_muscles.join(", "), ex.equipment].filter(Boolean).join(" · ")}
               </p>
             </div>
           </li>

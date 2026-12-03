@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { apiDelete, apiGet, apiPost } from "../lib/api";
 import { formatWeight, fromKg, type Unit } from "../lib/units";
 import { recordLabels, type Best, type ExercisePick, type WorkoutSet } from "./types";
@@ -152,15 +153,23 @@ export default function ExercisePanel({
     <section className="rounded-2xl bg-zinc-900 p-4">
       <div className="mb-1 flex items-center justify-between">
         <h2 className="text-lg font-bold">{exercise.name}</h2>
-        <button type="button" onClick={onBack} className="min-h-11 px-3 text-sm text-zinc-400">
-          Done
-        </button>
+        <span className="flex items-center gap-1">
+          <Link
+            to={`/progress?exercise=${encodeURIComponent(exercise.id)}`}
+            className="flex min-h-11 items-center px-3 text-sm text-zinc-400"
+          >
+            Chart
+          </Link>
+          <button type="button" onClick={onBack} className="min-h-11 px-3 text-sm text-zinc-400">
+            Done
+          </button>
+        </span>
       </div>
 
       <p className="mb-3 text-sm text-zinc-400">
         <span className="sr-only">Estimated one rep max: </span>
         {best === undefined ? (
-          "\u00a0"
+          " "
         ) : best === "error" ? (
           <>
             Could not load your best.{" "}
@@ -171,10 +180,10 @@ export default function ExercisePanel({
         ) : best === null ? (
           "No estimated one rep max yet."
         ) : (
-          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} \u00d7 ${best.best_set.reps})`
+          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
         )}
         {todayBest > 0 && (
-          <span className="ml-2 text-zinc-300">\u00b7 today {formatWeight(todayBest, unit)}</span>
+          <span className="ml-2 text-zinc-300">· today {formatWeight(todayBest, unit)}</span>
         )}
       </p>
 
