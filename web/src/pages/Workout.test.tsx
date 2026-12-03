@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthProvider";
 import App from "../App";
 import { fakeSession, state } from "../test/fakeSupabase";
+import { mockApi } from "../test/mockApi";
 import type { WorkoutSet } from "../workout/types";
 import { estimateOneRepMaxKg } from "../lib/units";
 
@@ -29,29 +30,6 @@ const squatSet = (
   performed_at: "2026-10-19T10:05:00Z",
   records,
 });
-
-// Routes the fetch stub by method and path so a page can talk to several endpoints.
-function mockApi(handlers: Record<string, (body?: unknown) => unknown>) {
-  const calls: string[] = [];
-  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-    const path = url.replace(/^\/api/, "").split("?")[0];
-    const key = `${method} ${path}`;
-    calls.push(key);
-    const handler = handlers[key] ?? (path.endsWith("/best") ? () => ({ best: null }) : undefined);
-    if (!handler) return new Response("not found", { status: 404 });
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    let result: unknown;
-    try {
-      result = handler(body);
-    } catch {
-      return new Response("boom", { status: 500 });
-    }
-    return result === undefined ? new Response(null, { status: 204 }) : Response.json(result);
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  return { fetchMock, calls };
-}
 
 function renderWorkout() {
   state.session = fakeSession();

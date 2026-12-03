@@ -30,6 +30,9 @@ export default function Home() {
         <Link to="/workout" className="rounded-full bg-red-600 px-5 py-2 font-semibold">
           Log a workout
         </Link>
+        <Link to="/squads" className="rounded-full border border-zinc-700 px-5 py-2 font-semibold">
+          Squads
+        </Link>
         <Link
           to="/progress"
           className="rounded-full border border-zinc-700 px-5 py-2 font-semibold"
