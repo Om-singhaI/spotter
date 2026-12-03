@@ -169,7 +169,7 @@ export default function ExercisePanel({
       <p className="mb-3 text-sm text-zinc-400">
         <span className="sr-only">Estimated one rep max: </span>
         {best === undefined ? (
-          "\u00a0"
+          " "
         ) : best === "error" ? (
           <>
             Could not load your best.{" "}
@@ -180,10 +180,10 @@ export default function ExercisePanel({
         ) : best === null ? (
           "No estimated one rep max yet."
         ) : (
-          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} \u00d7 ${best.best_set.reps})`
+          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
         )}
         {todayBest > 0 && (
-          <span className="ml-2 text-zinc-300">\u00b7 today {formatWeight(todayBest, unit)}</span>
+          <span className="ml-2 text-zinc-300">· today {formatWeight(todayBest, unit)}</span>
         )}
       </p>
 
