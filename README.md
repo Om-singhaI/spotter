@@ -73,11 +73,54 @@ Run it after every schema change. It fails loudly if a query stops returning wha
 
 ## Hosted project
 
-For production the same code points at a hosted Supabase project, the web app on Vercel, and the API on Render.
+Production is three free services: the database and sign in on Supabase, the API on Render, and the web app on Vercel. Set them up in that order, because each one needs a value from the one before.
 
-- Supabase dashboard: set Site URL to the Vercel URL and add `https://<vercel app>/login` to Redirect URLs, since the sign up confirmation link lands there. Email confirmation can stay on; the app handles the "check your email" case.
-- Render environment: `DATABASE_URL` (the project's pooled connection string, transaction mode), `SUPABASE_URL` (`https://<ref>.supabase.co`), and `SUPABASE_JWT_SECRET` only if the project still shows the legacy HS256 secret as current under JWT keys. Leave it unset for projects on signing keys. Render supplies `PORT`.
-- Vercel: root directory `web`, environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the project's API settings, and a rewrite in `web/vercel.json` placed before the catch all that forwards `/api/(.*)` to the Render URL. Without that rewrite every API call returns the app's HTML.
+| What | URL |
+| --- | --- |
+| Web app | not deployed yet |
+| API | not deployed yet |
+
+### 1. Supabase
+
+1. Create a project in the East US (Ohio) region and keep the database password. A password of letters and digits needs no encoding inside a URL.
+2. Apply the schema from the repo root. The dry run lists what would be applied; read it before the real push, which asks you to confirm. `--linked` means the hosted project on CLI 2 and CLI 3 alike. Without it, CLI 3 pushes to the local database.
+
+   ```bash
+   supabase login
+   supabase link --project-ref <ref>
+   supabase db push --linked --dry-run
+   supabase db push --linked
+   ```
+
+3. Authentication, Sign In / Providers, Email: turn Confirm email off. The built in mail service sends two messages an hour and only to members of the organization, so with confirmation on nobody outside the team can sign up. The cost is that an address is never checked.
+4. Connect: copy the Session pooler string, the one on port 5432. The direct string is IPv6 only and Render cannot reach it. The transaction pooler on port 6543 is not safe with the postgres.js driver, which pipelines queries.
+5. Settings, API Keys: copy the project URL and the publishable key.
+6. Open `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`. It should list a key. An empty list means the project still signs with the legacy secret, and the API then needs `SUPABASE_JWT_SECRET` as well: copy it from Settings, JWT Keys and add it by hand on the Render service's Environment page.
+7. Load the exercise library from a laptop:
+
+   ```bash
+   DATABASE_URL='<session pooler string>' SUPABASE_URL='https://<ref>.supabase.co' npm run seed
+   ```
+
+### 2. Render
+
+1. If the Supabase project is not in Ohio, change `region` in `render.yaml` first. It cannot be changed after the service exists.
+2. New, Blueprint, pick this repository. `render.yaml` describes the service and asks for two values: `DATABASE_URL` (the session pooler string) and `SUPABASE_URL` (`https://<ref>.supabase.co`). Paste the database string with care: two wrong passwords in a row get the address banned by Supabase for half an hour. The API encrypts the connection to any database that is not on localhost.
+3. When the deploy is live, `https://<service>.onrender.com/health` answers `{"ok":true}`, and `/exercises?q=squat` proves the database connection.
+
+### 3. Vercel
+
+1. In `web/vercel.json`, replace `REPLACE-WITH-THE-RENDER-HOST.invalid` with the host Render gave the service, and merge that. Never guess the host: a wrong one sends people's sign in tokens to someone else's server.
+2. Import the repository with Root Directory `web`. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the publishable key) for Production and Preview. Install, build, and output settings come from `web/vercel.json`. The import screen has no Node.js setting, so after the first deployment set Settings, Build and Deployment, Node.js Version to 24.x and redeploy.
+3. `https://<vercel app>/api/health` should answer the same JSON as the Render URL. If it answers the app's HTML, the rewrite is missing or sits below the catch all. A 502 that says `DNS_HOSTNAME_NOT_FOUND` means `web/vercel.json` still has the placeholder host.
+4. Back in Supabase, Authentication, URL Configuration: set Site URL to the Vercel URL and add `https://<vercel app>/**` to Redirect URLs.
+
+### Living with the free plans
+
+- The API sleeps after fifteen minutes without traffic and takes about a minute to wake. The web app asks again while that happens and shows a "Waking the server" notice. A few minutes before a demo, open `https://<vercel app>/api/health` and wait for the JSON. Opening the home page signed out may not call the API at all.
+- Pushes to `main` deploy both sides: Render when something under `api/` or the root manifests changed, Vercel when something under `web/` or at the root changed. Do not merge during a demo.
+- Sign ups are limited per IP address to a burst of 30, refilled at 30 every five minutes, and a class on one Wi-Fi network shares one address. Raise the limit under Authentication, Rate Limits before a demo. The burst stays at 30, so a few people may have to tap again.
+- Supabase pauses a free project after a week without activity. Resume it from the dashboard.
 
 ## How we work
 

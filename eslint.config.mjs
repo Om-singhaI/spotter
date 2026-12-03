@@ -26,6 +26,20 @@ export default tseslint.config(
     },
   },
   {
+    // The API host sleeps, and only fetchAwake knows how to wait for it.
+    files: ["web/src/**/*.{ts,tsx}"],
+    ignores: ["web/src/lib/wake.ts", "web/src/**/*.test.{ts,tsx}", "web/src/test/**"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message: "Call the API through web/src/lib/api.ts, which waits for a sleeping host.",
+        },
+      ],
+    },
+  },
+  {
     files: ["api/**/*.ts"],
     languageOptions: { globals: globals.node },
   },

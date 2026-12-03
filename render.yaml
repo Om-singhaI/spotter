@@ -1,0 +1,31 @@
+# Render Blueprint for the API. Dashboard: New, Blueprint, pick this repository.
+#
+# There is no rootDir on purpose. The build has to run at the repository root, where the
+# lockfile and the workspaces are; buildFilter keeps web only changes from redeploying.
+services:
+  - type: web
+    name: spotter-api
+    runtime: node
+    # Must be written out. Without it Render picks a paid plan.
+    plan: free
+    # Keep this next to the Supabase project's region. It cannot be changed afterwards.
+    region: ohio
+    # TypeScript is a dev dependency, so the build needs those installed too.
+    buildCommand: npm ci --include=dev && npm run build -w api
+    startCommand: node api/dist/index.js
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - api/**
+        - package.json
+        - package-lock.json
+        - .nvmrc
+      ignoredPaths:
+        - api/**/*.test.ts
+    envVars:
+      # Both are asked for once, when the Blueprint is created. See the README.
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false

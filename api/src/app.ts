@@ -9,6 +9,14 @@ import { progressRouter } from "./progress/router.js";
 // The app is separate from the server so tests can import it without opening a port.
 export const app = express();
 
+// Most answers depend on who is asking. In production they pass through a proxy, so say
+// plainly that nothing between the API and the browser may keep a copy. This comes first so
+// that it also covers a body the parser below refuses.
+app.use((_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
 app.use(express.json());
 
 app.get("/health", (_req, res) => {

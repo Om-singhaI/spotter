@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { fetchAwake } from "./wake";
 
 // Every API call goes to /api on the same origin. In development Vite proxies that to the
 // Express app; in production a Vercel rewrite forwards it to the deployed API, so the
@@ -25,6 +26,10 @@ export class ApiError extends Error {
   }
 }
 
+// The one place a request leaves the app, so no call can skip the wake handling.
+const send = (path: string, init: RequestInit) =>
+  fetchAwake(apiBase + path, init, apiBase + "/health");
+
 async function parse<T>(res: Response, path: string): Promise<T> {
   if (!res.ok) throw new ApiError(res.status, `${res.status} from ${path}`);
   if (res.status === 204) return undefined as T;
@@ -32,12 +37,12 @@ async function parse<T>(res: Response, path: string): Promise<T> {
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(apiBase + path, { headers: await headers() });
+  const res = await send(path, { headers: await headers() });
   return parse<T>(res, path);
 }
 
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(apiBase + path, {
+  const res = await send(path, {
     method: "POST",
     headers: await headers(body === undefined ? {} : { "Content-Type": "application/json" }),
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -46,6 +51,6 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export async function apiDelete(path: string): Promise<void> {
-  const res = await fetch(apiBase + path, { method: "DELETE", headers: await headers() });
+  const res = await send(path, { method: "DELETE", headers: await headers() });
   await parse<void>(res, path);
 }
