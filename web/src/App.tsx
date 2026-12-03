@@ -6,6 +6,8 @@ import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Account from "./pages/Account";
 import WorkoutPage from "./pages/Workout";
+import SquadsPage from "./pages/Squads";
+import SquadPage from "./pages/Squad";
 import NotFound from "./pages/NotFound";
 
 export default function App() {
@@ -18,6 +20,8 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route path="/account" element={<Account />} />
         <Route path="/workout" element={<WorkoutPage />} />
+        <Route path="/squads" element={<SquadsPage />} />
+        <Route path="/squads/:id" element={<SquadPage />} />
       </Route>
       <Route path="*" element={<NotFound />} />
     </Routes>

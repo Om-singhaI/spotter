@@ -36,7 +36,7 @@ An append only log of record events. A row means this set was a record of this k
 
 ### squads
 
-A squad has a name, a creator and a six character join_code that friends type in. created_by becomes null if the creator's account is deleted, so the squad survives and the API can reassign it. Codes cannot be read or set from the browser. The API generates join codes from the alphabet ABCDEFGHJKLMNPQRSTUVWXYZ23456789 (no O, 0, I or 1 confusion) and retries the insert on collision; the column default, six characters of a uuid, is only a fallback that keeps the not null constraint satisfied. squads_join_code_key is the unique index the join lookup uses.
+A squad has a name, a creator and a six character join_code that friends type in. created_by becomes null if the creator's account is deleted, so the squad survives and the API can reassign it. Codes cannot be read or set from the browser. The API generates join codes from the alphabet ABCDEFGHJKLMNPQRSTUVWXYZ23456789 (no O, 0, I or 1 confusion) and retries the insert on collision; the column default, six characters of a uuid, is only a fallback that keeps the not null constraint satisfied. squads_join_code_key is the unique index the join lookup uses. When the owner leaves, the API hands the squad to its longest standing member, and when the last member leaves the squad and its code are deleted. After an account deletion the squad has no owner until the next time a member leaves, when the same handoff runs.
 
 ### squad_members
 

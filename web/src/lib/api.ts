@@ -13,8 +13,20 @@ async function headers(extra: Record<string, string> = {}): Promise<Record<strin
   return { ...auth, ...extra };
 }
 
+// Thrown for any non 2xx answer, so a page can tell "no such code" (404) from "the API is
+// down" without parsing the message.
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function parse<T>(res: Response, path: string): Promise<T> {
-  if (!res.ok) throw new Error(`${res.status} from ${path}`);
+  if (!res.ok) throw new ApiError(res.status, `${res.status} from ${path}`);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
