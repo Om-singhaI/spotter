@@ -19,6 +19,7 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run test:coverage
+      - run: npm run build
       - name: Coverage summary
         if: always()
         run: |
