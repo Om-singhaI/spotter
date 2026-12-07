@@ -91,6 +91,7 @@ export type WorkoutHistoryEntry = Workout & {
   exercise_count: number;
   set_count: number;
   record_count: number;
+  volume_kg: number;
 };
 
 export type WorkoutHistoryPage = { workouts: WorkoutHistoryEntry[]; has_more: boolean };
@@ -106,7 +107,12 @@ export async function completedWorkouts(
     select w.id, w.started_at, w.finished_at,
            count(distinct s.exercise_id)::int as exercise_count,
            count(distinct s.id)::int as set_count,
-           count(distinct r.set_id)::int as record_count
+           count(distinct r.set_id)::int as record_count,
+           coalesce((
+             select sum(v.weight_kg * v.reps)
+             from public.workout_sets v
+             where v.workout_id = w.id and v.user_id = w.user_id and not v.is_warmup
+           ), 0)::float8 as volume_kg
     from (
       select id, user_id, started_at, finished_at
       from public.workouts

@@ -123,7 +123,13 @@ describe("workout history", () => {
   });
 
   it("lists completed workouts with summaries and default pagination", async () => {
-    const entry = { ...finished, exercise_count: 2, set_count: 6, record_count: 1 };
+    const entry = {
+      ...finished,
+      exercise_count: 2,
+      set_count: 6,
+      record_count: 1,
+      volume_kg: 3066,
+    };
     vi.mocked(repo.completedWorkouts).mockResolvedValueOnce({
       workouts: [entry],
       has_more: false,
@@ -136,6 +142,7 @@ describe("workout history", () => {
       exercise_count: 2,
       set_count: 6,
       record_count: 1,
+      volume_kg: 3066,
     });
     expect(res.body.has_more).toBe(false);
   });

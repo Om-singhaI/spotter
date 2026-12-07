@@ -12,6 +12,7 @@ const first = {
   exercise_count: 1,
   set_count: 2,
   record_count: 1,
+  volume_kg: 100,
 };
 const second = {
   ...first,
@@ -85,6 +86,7 @@ describe("Workout history", () => {
       name: "Completed workouts",
     });
     expect(within(list).getByText(/1 exercise · 2 sets · 1 record/)).toBeInTheDocument();
+    expect(within(list).getByText("Volume: 220.5 lb")).toBeInTheDocument();
     fireEvent.click(within(list).getByRole("button", { name: /View/ }));
     expect(await screen.findByText("Barbell Squat")).toBeInTheDocument();
     expect(screen.getByText(/135 lb × 8 reps/)).toBeInTheDocument();
@@ -166,6 +168,7 @@ describe("Workout history", () => {
     expect(screen.getByText(/20 kg × 10 reps · Warmup/)).toBeInTheDocument();
     expect(screen.getByText(/100 kg × 3 reps/)).toBeInTheDocument();
     expect(screen.getByText(/60 kg × 5 reps/)).toBeInTheDocument();
+    expect(screen.getByText("Volume: 100 kg")).toBeInTheDocument();
     expect(screen.getByText(/Record: heaviest weight/)).toBeInTheDocument();
   });
 
@@ -276,5 +279,42 @@ describe("Workout history", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
     expect(requests).toContain("/api/workouts/history?limit=20&offset=1");
+  });
+
+  it("does not duplicate workouts when pagination overlaps a previous page", async () => {
+    const requests = mockRequests((url) =>
+      url.includes("offset=0")
+        ? { workouts: [first], has_more: true }
+        : { workouts: [first, second], has_more: false },
+    );
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(requests).toContain("/api/workouts/history?limit=20&offset=1");
+  });
+
+  it("displays a start time to distinguish workouts completed on the same date", async () => {
+    const sameDay = {
+      ...second,
+      started_at: "2026-10-19T13:00:00Z",
+      finished_at: "2026-10-19T14:00:00Z",
+    };
+    mockRequests(() => ({ workouts: [first, sameDay], has_more: false }));
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    const buttons = within(list).getAllByRole("button");
+    const firstTime = new Date(first.started_at).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    const secondTime = new Date(sameDay.started_at).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    expect(buttons[0]).toHaveTextContent(firstTime);
+    expect(buttons[1]).toHaveTextContent(secondTime);
+    expect(firstTime).not.toBe(secondTime);
   });
 });

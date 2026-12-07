@@ -8,6 +8,7 @@ type HistoryEntry = Workout & {
   exercise_count: number;
   set_count: number;
   record_count: number;
+  volume_kg: number;
 };
 type HistoryPage = { workouts: HistoryEntry[]; has_more: boolean };
 type WorkoutDetail = { workout: Workout; sets: WorkoutSet[] };
@@ -16,10 +17,12 @@ const PAGE_SIZE = 20;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function dateLabel(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, {
+  return new Date(value).toLocaleString(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
 }
 
@@ -27,6 +30,9 @@ export default function HistoryPage() {
   const [unit, setUnit] = useState<Unit | null>(null);
   const [workouts, setWorkouts] = useState<HistoryEntry[]>([]);
   const [hasMore, setHasMore] = useState(false);
+  // Keep the server offset separate from the deduplicated list length.
+  const [nextOffset, setNextOffset] = useState(0);
+  const [paginationError, setPaginationError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +51,7 @@ export default function HistoryPage() {
         if (!active) return;
         setUnit(me.weight_unit);
         setWorkouts(page.workouts);
+        setNextOffset(page.workouts.length);
         setHasMore(page.has_more);
       })
       .catch(() => {
@@ -61,15 +68,19 @@ export default function HistoryPage() {
   async function loadMore() {
     if (loadingMore || !hasMore) return;
     setLoadingMore(true);
-    setError(null);
+    setPaginationError(null);
     try {
       const page = await apiGet<HistoryPage>(
-        `/workouts/history?limit=${PAGE_SIZE}&offset=${workouts.length}`,
+        `/workouts/history?limit=${PAGE_SIZE}&offset=${nextOffset}`,
       );
-      setWorkouts((previous) => [...previous, ...page.workouts]);
+      setWorkouts((previous) => {
+        const seen = new Set(previous.map((entry) => entry.id));
+        return [...previous, ...page.workouts.filter((entry) => !seen.has(entry.id))];
+      });
+      setNextOffset((offset) => offset + page.workouts.length);
       setHasMore(page.has_more);
     } catch {
-      setError("Could not load more workouts.");
+      setPaginationError("Could not load more workouts.");
     } finally {
       setLoadingMore(false);
     }
@@ -148,6 +159,11 @@ export default function HistoryPage() {
                         {plural(entry.set_count, "set")}
                         {entry.record_count > 0 ? ` · ${plural(entry.record_count, "record")}` : ""}
                       </span>
+                      {unit && (
+                        <span className="mt-1 block text-sm text-zinc-400">
+                          Volume: {formatWeight(entry.volume_kg, unit)}
+                        </span>
+                      )}
                     </span>
                     <span className="shrink-0 text-sm text-zinc-400">
                       {expanded ? "Hide" : "View"}
@@ -206,14 +222,21 @@ export default function HistoryPage() {
             })}
           </ul>
           {hasMore && (
-            <button
-              type="button"
-              onClick={() => void loadMore()}
-              disabled={loadingMore}
-              className="mt-4 min-h-11 w-full rounded-full border border-zinc-700 px-5 py-2 font-semibold disabled:opacity-60"
-            >
-              {loadingMore ? "Loading…" : "Load more"}
-            </button>
+            <div className="mt-4">
+              {paginationError && (
+                <p role="alert" className="mb-2 text-sm text-red-400">
+                  {paginationError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="min-h-11 w-full rounded-full border border-zinc-700 px-5 py-2 font-semibold disabled:opacity-60"
+              >
+                {loadingMore ? "Loading…" : "Load more"}
+              </button>
+            </div>
           )}
         </>
       )}
