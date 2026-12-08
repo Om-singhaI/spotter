@@ -166,6 +166,24 @@ describe("ProgressPage", () => {
     expect(screen.getByText("in progress")).toBeInTheDocument();
   });
 
+  it("shows the top set as it was lifted, not rounded to a plate", async () => {
+    mockApi({
+      "/me": () => me,
+      "/progress": () => ({ exercises: [squat] }),
+      "/exercises/Barbell_Squat/progress": () => ({
+        // 172.4 lb for eight both times
+        points: [
+          point("w1", "2026-10-01T18:00:00Z", 99.052, 78.199),
+          point("w2", "2026-10-08T18:00:00Z", 99.052, 78.199),
+        ],
+      }),
+    });
+    renderAt("/progress");
+    const rows = within(await screen.findByRole("table")).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("172.4 lb");
+    expect(rows[1]).toHaveTextContent("218.5 lb");
+  });
+
   it("does not call a small drop a gain", async () => {
     mockApi({
       "/me": () => me,

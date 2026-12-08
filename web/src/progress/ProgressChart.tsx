@@ -46,11 +46,13 @@ export default function ProgressChart({ points, unit }: Props) {
             tickLine={false}
             axisLine={false}
           />
+          {/* whole numbers only: two nearly level lines would otherwise print 236.99775 */}
           <YAxis
             tick={{ fill: "#a1a1aa", fontSize: 11 }}
             tickLine={false}
             axisLine={false}
             domain={["auto", "auto"]}
+            allowDecimals={false}
           />
           <Tooltip
             contentStyle={{

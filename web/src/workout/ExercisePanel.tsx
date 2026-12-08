@@ -81,7 +81,9 @@ export default function ExercisePanel({
   useEffect(loadBest, [loadBest]);
 
   // Prefill from the last set logged today, otherwise from last session's first set.
-  // Only fills empty inputs, so it never replaces something the user typed.
+  // Only fills empty inputs, so it never replaces something the user typed. The weight is
+  // the exact one that was logged, not the rounded display value, so logging it again
+  // stores the same lift.
   useEffect(() => {
     const source = sets.at(-1) ?? (Array.isArray(ghost) ? ghost[0] : undefined);
     if (source && weight === "" && reps === "") {
