@@ -150,7 +150,9 @@ end $$;
 -- 4. Squad feed. Expected for Ana: eight events from the last 30 days, newest first (Ben's first
 --    workout and its record are 40 days old and stay out). A set that beat several kinds is one
 --    event. Ben shares his numbers, so his record carries 90 x 6; Ana does not, so hers carry
---    none. Someone outside the squad gets nothing.
+--    none. Someone outside the squad gets nothing. A temp table keeps no order of its own, so
+--    the order is checked by asking for two events: the newest workout and the newest record
+--    must be the two that come back.
 prepare squad_feed(uuid, uuid, int) as
 with members as (
   select m.user_id, p.display_name, p.share_numbers
@@ -197,12 +199,18 @@ create temp table feed as
   execute squad_feed('eeeeeeee-0000-4000-8000-00000000000e', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 20);
 create temp table feed_outsider as
   execute squad_feed('eeeeeeee-0000-4000-8000-00000000000e', '99999999-9999-4999-8999-999999999999', 20);
+create temp table feed_newest as
+  execute squad_feed('eeeeeeee-0000-4000-8000-00000000000e', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2);
 select * from feed;
 do $$ declare got text; begin
   select string_agg(type || ':' || display_name || coalesce(':' || weight_kg || 'x' || reps, ''), ' ' order by occurred_at desc, id)
     into got from feed;
   if got is distinct from 'workout:Ana record:Ana workout:Ben record:Ben:90x6 workout:Ana record:Ana record:Ana record:Ana' then
-    raise exception 'squad feed: wrong events, order or numbers, got %', coalesce(got, 'nothing');
+    raise exception 'squad feed: wrong events, times or numbers, got %', coalesce(got, 'nothing');
+  end if;
+  select string_agg(id, ' ' order by id) into got from feed_newest;
+  if got is distinct from 'record:dddddddd-0000-4000-8000-000000000005 workout:a2a2a2a2-0000-4000-8000-000000000002' then
+    raise exception 'squad feed: not newest first, a limit of two gave %', coalesce(got, 'nothing');
   end if;
   if (select kinds from feed where id = 'record:dddddddd-0000-4000-8000-000000000005')
      is distinct from array['max_e1rm', 'max_reps_at_weight'] then
