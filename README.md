@@ -102,8 +102,8 @@ Production is three free services: the database and sign in on Supabase, the API
 
 | What | URL |
 | --- | --- |
-| Web app | not deployed yet |
-| API | not deployed yet |
+| Web app | https://spotter-theta-wine.vercel.app |
+| API | https://spotter-api-kvaa.onrender.com |
 
 ### 1. Supabase
 
@@ -135,9 +135,9 @@ Production is three free services: the database and sign in on Supabase, the API
 
 ### 3. Vercel
 
-1. In `web/vercel.json`, replace `REPLACE-WITH-THE-RENDER-HOST.invalid` with the host Render gave the service, and merge that. Never guess the host: a wrong one sends people's sign in tokens to someone else's server.
+1. In `web/vercel.json`, the `/api` rewrite has to point at the host Render gave the service, which is `spotter-api-kvaa.onrender.com` for this project. For a new Render service, put its host there and merge that. Never guess the host: a wrong one sends people's sign in tokens to someone else's server.
 2. Import the repository with Root Directory `web`. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the publishable key) for Production and Preview. Install, build, and output settings come from `web/vercel.json`. The import screen has no Node.js setting, so after the first deployment set Settings, Build and Deployment, Node.js Version to 24.x and redeploy.
-3. `https://<vercel app>/api/health` should answer the same JSON as the Render URL. If it answers the app's HTML, the rewrite is missing or sits below the catch all. A 502 that says `DNS_HOSTNAME_NOT_FOUND` means `web/vercel.json` still has the placeholder host.
+3. `https://<vercel app>/api/health` should answer the same JSON as the Render URL. If it answers the app's HTML, the rewrite is missing or sits below the catch all. A 502 that says `DNS_HOSTNAME_NOT_FOUND` means the host in `web/vercel.json` does not exist.
 4. Back in Supabase, Authentication, URL Configuration: set Site URL to the Vercel URL and add `https://<vercel app>/**` to Redirect URLs.
 
 ### Demo data
