@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthProvider";
 import App from "../App";
@@ -484,5 +484,128 @@ describe("WorkoutPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "2 sets across 1 exercise, 1 new record, saved.",
     );
+  });
+});
+
+describe("plate line", () => {
+  const POST = "POST /workouts/11111111-1111-4111-8111-111111111111/sets";
+
+  async function openLift(
+    exercise: { id: string; name: string; equipment?: string | null },
+    profile: object = me,
+    ghost: WorkoutSet[] = [],
+    extra: Record<string, (body?: unknown) => unknown> = {},
+  ) {
+    mockApi({
+      "GET /me": () => profile,
+      "GET /workouts/current": () => ({ workout: WORKOUT, sets: [] }),
+      "GET /exercises": () => ({ exercises: [exercise] }),
+      [`GET /exercises/${exercise.id}/ghost`]: () => ({ sets: ghost }),
+      ...extra,
+    });
+    renderWorkout();
+    fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
+    fireEvent.click(await screen.findByRole("button", { name: exercise.name }));
+    return (await screen.findByLabelText(/Weight/)) as HTMLInputElement;
+  }
+
+  it("shows the plates for each side of a 45 lb bar as the weight is typed", async () => {
+    const weight = await openLift({
+      id: "Barbell_Squat",
+      name: "Barbell Squat",
+      equipment: "barbell",
+    });
+    const plates = screen.getByRole("region", { name: "Plate calculator" });
+    expect(within(plates).getByText("Each side · 45 lb bar")).toBeInTheDocument();
+    expect(within(plates).getByText("Enter a weight to see the plates.")).toBeInTheDocument();
+    fireEvent.change(weight, { target: { value: "225" } });
+    expect(within(plates).getByText("2 × 45")).toBeInTheDocument();
+    expect(within(plates).queryByText(/Nearest load/)).toBeNull();
+    fireEvent.change(weight, { target: { value: "185" } });
+    expect(within(plates).getByText("45 + 25")).toBeInTheDocument();
+    fireEvent.change(weight, { target: { value: "45" } });
+    expect(within(plates).getByText("No plates, just the bar.")).toBeInTheDocument();
+    fireEvent.change(weight, { target: { value: "30" } });
+    expect(within(plates).getByText("Lighter than the 45 lb bar.")).toBeInTheDocument();
+  });
+
+  it("goes by the library's equipment, not the name, and gives the nearest load", async () => {
+    const weight = await openLift({
+      id: "Romanian_Deadlift",
+      name: "Romanian Deadlift",
+      equipment: "barbell",
+    });
+    const plates = screen.getByRole("region", { name: "Plate calculator" });
+    fireEvent.change(weight, { target: { value: "139" } });
+    expect(within(plates).getByText("45 + 2.5")).toBeInTheDocument();
+    expect(within(plates).getByText("Nearest load is 140 lb, 1 lb over.")).toBeInTheDocument();
+    fireEvent.change(weight, { target: { value: "137" } });
+    expect(within(plates).getByText("Nearest load is 135 lb, 2 lb under.")).toBeInTheDocument();
+    // the box is only read: the suggestion never replaces what was typed
+    expect(weight.value).toBe("137");
+  });
+
+  it("is left off lifts that do not use a barbell", async () => {
+    await openLift({ id: "Barbell_Curl_EZ", name: "EZ Barbell Curl", equipment: "e-z curl bar" });
+    expect(screen.queryByRole("region", { name: "Plate calculator" })).toBeNull();
+    cleanup();
+    await openLift({ id: "Bench_Dips", name: "Bench Dips", equipment: "body only" });
+    expect(screen.queryByRole("region", { name: "Plate calculator" })).toBeNull();
+  });
+
+  it("is still there when a lift is reopened from the workout list", async () => {
+    mockApi({
+      "GET /me": () => me,
+      "GET /workouts/current": () => ({
+        workout: WORKOUT,
+        sets: [
+          {
+            ...squatSet("s1", 61.235, 8),
+            exercise_id: "Romanian_Deadlift",
+            exercise_name: "Romanian Deadlift",
+            exercise_equipment: "barbell",
+          },
+        ],
+      }),
+      "GET /exercises/Romanian_Deadlift/ghost": () => ({ sets: [] }),
+    });
+    renderWorkout();
+    fireEvent.click(await screen.findByRole("button", { name: /Romanian Deadlift/ }));
+    const plates = await screen.findByRole("region", { name: "Plate calculator" });
+    // prefilled from today's set, 135 lb
+    expect(await within(plates).findByText("45")).toBeInTheDocument();
+  });
+
+  it("follows a switch to kilograms: same lift, kilogram bar and plates, same grams logged", async () => {
+    const posted: { weight: number; unit: string }[] = [];
+    // logged as 135 lb before the switch, so it is stored as 61.235 kg
+    const weight = await openLift(
+      { id: "Barbell_Squat", name: "Barbell Squat", equipment: "barbell" },
+      { ...me, weight_unit: "kg" },
+      [squatSet("g1", 61.235, 8)],
+      {
+        [POST]: (body) => {
+          posted.push(body as { weight: number; unit: string });
+          return { set: squatSet("s1", 61.235, 8) };
+        },
+      },
+    );
+    const last = await screen.findByRole("list", { name: "Last session" });
+    expect(within(last).getByText(/61\.235 kg × 8/)).toBeInTheDocument();
+    await waitFor(() => expect(weight.value).toBe("61.235"));
+    const plates = screen.getByRole("region", { name: "Plate calculator" });
+    expect(within(plates).getByText("Each side · 20 kg bar")).toBeInTheDocument();
+    expect(within(plates).getByText("20 + 0.5")).toBeInTheDocument();
+    expect(within(plates).getByText("Nearest load is 61 kg, 0.235 kg under.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Log set" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    // the API stores round(kg * 1000) grams: the same 61235 as before, so no record
+    expect(posted[0]).toMatchObject({ weight: 61.235, unit: "kg" });
+    expect(Math.round(posted[0].weight * 1000)).toBe(61235);
+    // one tap on the stepper lands on a weight the kilogram plates load exactly
+    fireEvent.change(weight, { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plus 2.5 kg" }));
+    expect(within(plates).getByText("20 + 1.25")).toBeInTheDocument();
+    expect(within(plates).queryByText(/Nearest load/)).toBeNull();
   });
 });

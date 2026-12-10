@@ -35,6 +35,14 @@ export function groupByExercise(
   return [...groups.values()];
 }
 
+// A lift gets the plate line when the library says it is done with a barbell. The name is
+// asked only when the equipment is not known: a custom lift, or a set from an API that did
+// not send it yet. An E-Z bar or a machine is not a 45 lb bar, so neither counts.
+export function usesBarbell(exercise: ExercisePick): boolean {
+  if (exercise.equipment) return exercise.equipment.trim().toLowerCase() === "barbell";
+  return /\bbarbell\b/i.test(exercise.name);
+}
+
 export type Best = {
   best_e1rm_kg: number;
   best_weight_kg: number;
