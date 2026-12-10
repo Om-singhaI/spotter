@@ -6,24 +6,39 @@ The gym log that remembers your last set and brings your friends.
 
 Most people track their lifts in the Notes app or not at all, so they forget last week's numbers, can't see progress, and quit. Spotter opens every exercise with your last session sitting there as a ghost row to beat, calls personal records the moment they happen, and lets you form a squad with friends. The squad leaderboard ranks people by showing up and by beating their own numbers, never by who lifts the most, so a beginner can win.
 
+## What it does
+
+- Sign up and log in with an email address.
+- Search a library of exercises, each with a photo and the muscles it works.
+- Log a workout set by set. Last time's sets sit above today's as a ghost row, and the weight starts where you left off.
+- See a record called out the moment a set beats your heaviest weight, your most reps at a weight, or your best estimated one rep max.
+- Follow each lift on a chart of estimated one rep max.
+- Look back through past workouts with the volume, the sets, and the records of each one.
+- Read the plates for each side of the bar under the weight on barbell lifts, in pounds or kilograms. The unit is a switch on the Account page.
+- See this week's sessions and your streak of weeks on Home.
+- Create a squad or join one with a six character code. The squad page has a feed of records and finished workouts that refreshes every 12 seconds, a leaderboard for the last four weeks, and the member list.
+- The leaderboard ranks by finished workouts, then by records, and never by weight. The feed shows a weight only for a profile marked as sharing its numbers, and the app has no switch for that yet.
+
+Planned and not built: spots on feed items, privacy controls per stat, the installable app, Google sign in, and offline logging.
+
 ## Team
 
-Om Singhal and Jacob Heffelmire
+Om Singhal. Jacob Heffelmire was on the team until December 9 and wrote the first versions of the plate calculator and the workout history.
 
-## Planned stack
+## Stack
 
 | Area | Tools |
 | --- | --- |
-| Front end | React, Vite, TypeScript, Tailwind CSS, Recharts, installable PWA |
-| Back end | Node, Express, TypeScript, Zod, Socket.IO |
+| Front end | React, Vite, TypeScript, Tailwind CSS, Recharts |
+| Back end | Node, Express, TypeScript, Zod |
 | Database | PostgreSQL on Supabase, which also handles auth |
-| Testing | Vitest, Supertest, Playwright, coverage reported in GitHub Actions |
+| Testing | Vitest, Testing Library, Supertest, coverage reported in GitHub Actions |
 | Hosting | Vercel (web), Render (API), Supabase (database) |
 | Exercise data | [free exercise database](https://github.com/yuhonas/free-exercise-db), public domain |
 
 ## Sprints
 
-Five sprints of two weeks. Dates are a first guess and will be lined up with the syllabus.
+Five sprints of two weeks, as planned in September. The workout history, the plate calculator, streaks, the squad feed, and the leaderboard were finished in the first half of December.
 
 | Sprint | Dates | Goal |
 | --- | --- | --- |
@@ -35,7 +50,7 @@ Five sprints of two weeks. Dates are a first guess and will be lined up with the
 
 ## Weekly plan
 
-Sprints are two weeks because the course asks for that, but we ship something every week. Every card on the board has a Week, and the This week view shows what is due.
+Sprints are two weeks because the course asks for that, but the plan was to ship something every week. Every card on the board has a Week, and the This week view shows what is due.
 
 | Week | Dates | What ships |
 | --- | --- | --- |
@@ -70,6 +85,16 @@ psql "postgresql://postgres:postgres@127.0.0.1:54342/postgres" -v ON_ERROR_STOP=
 ```
 
 Run it after every schema change. It fails loudly if a query stops returning what the docs promise.
+
+## Testing
+
+`npm test` runs more than 350 tests, and CI runs them with coverage on every pull request. Line coverage is 91 percent.
+
+- Unit tests cover the arithmetic: estimated one rep max, unit conversion, plates, weeks and streaks, squad codes, and the leaderboard ranking.
+- Route tests call the API through Supertest with the database layer mocked.
+- Page tests render the web app with Testing Library against a mocked API.
+
+CI has no database, so the SQL is checked by the smoke test above, and a few tests hold the SQL the API sends to the text in `docs/database.md` and `supabase/smoke.sql`.
 
 ## Hosted project
 
@@ -143,9 +168,9 @@ DATABASE_URL='<session pooler string>' SUPABASE_URL='https://<ref>.supabase.co' 
 ## How we work
 
 - Every user story is an issue on the [project board](https://github.com/users/Om-singhaI/projects/1). Every sprint is a milestone.
-- Branch from `main`, open a pull request, one teammate reviews, then merge. Nothing goes straight to `main`.
-- CI runs lint, Prettier, type checks, and tests with coverage on every pull request and on `main`. A pull request cannot merge until it is green and one teammate has approved.
-- Discord for daily chat. Two meetings a week: in person after class, and a short call midweek.
+- Branch from `main`, open a pull request, then merge. Nothing goes straight to `main`.
+- CI runs lint, Prettier, type checks, and tests with coverage on every pull request and on `main`. A pull request cannot merge until it is green.
+- While the team had two people, a teammate reviewed every pull request before it merged. Since December 9 the pull requests have been merged without a second review, and each one says so.
 
 ## Getting started
 
