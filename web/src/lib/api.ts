@@ -51,7 +51,7 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(apiBase + path, {
+  const res = await send(path, {
     method: "PATCH",
     headers: await headers({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
