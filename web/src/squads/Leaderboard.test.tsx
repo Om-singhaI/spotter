@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthProvider";
 import App from "../App";
@@ -13,6 +13,7 @@ const OTHER_SQUAD = "22222222-2222-4222-8222-222222222222";
 const ME = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const BEN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const CY = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const DEE = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const ROUTE = `GET /squads/${SQUAD_ID}/leaderboard`;
 
 const entry = (over: Partial<LeaderboardEntry>): LeaderboardEntry => ({
@@ -106,14 +107,32 @@ describe("Leaderboard", () => {
     }
   });
 
-  it("mutes a member with no session in the window", async () => {
-    mockApi({ [ROUTE]: () => board });
+  it("mutes a member with no session in the window, whatever their PRs", async () => {
+    mockApi({
+      [ROUTE]: () => ({
+        window_days: 28,
+        entries: [
+          entry({ rank: 1, user_id: CY, display_name: "Cy", sessions: 9, records: 4 }),
+          // finished a workout and beat nothing: still showed up
+          entry({ rank: 2, user_id: ME, display_name: "Ana", is_me: true, sessions: 1 }),
+          // a PR in a workout that is still open: a record, but no session yet
+          entry({ rank: 3, user_id: DEE, display_name: "Dee", records: 1 }),
+          entry({ rank: 4 }),
+        ],
+      }),
+    });
     render(<Leaderboard squadId={SQUAD_ID} />);
     const table = await screen.findByRole("table", { name: "Leaderboard" });
-    const [cy, ana, ben] = rowsOf(table);
-    expect(ben.className).toContain("text-muted");
-    expect(cy.className).not.toContain("text-muted");
-    expect(ana.className).not.toContain("text-muted");
+    const [cy, ana, dee, ben] = rowsOf(table);
+    const rankCell = (row: HTMLElement) => within(row).getAllByRole("cell")[0];
+    for (const idle of [dee, ben]) {
+      expect(idle.className).toContain("text-muted");
+      expect(rankCell(idle).className).not.toContain("text-ink-2");
+    }
+    for (const showedUp of [cy, ana]) {
+      expect(showedUp.className).not.toContain("text-muted");
+      expect(rankCell(showedUp).className).toContain("text-ink-2");
+    }
   });
 
   it("never shows a weight", async () => {
@@ -160,6 +179,29 @@ describe("Leaderboard", () => {
     expect(api.calls).toEqual([ROUTE, ROUTE]);
   });
 
+  it("says it is loading until the board arrives, and again on a retry", async () => {
+    const answers: Array<(res: Response) => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))),
+    );
+    render(<Leaderboard squadId={SQUAD_ID} />);
+    const section = screen.getByRole("region", { name: "Leaderboard" });
+    expect(within(section).getByText("Loading…")).toBeInTheDocument();
+    await waitFor(() => expect(answers).toHaveLength(1));
+    answers[0](new Response("boom", { status: 500 }));
+    expect(await within(section).findByRole("alert")).toBeInTheDocument();
+    expect(within(section).queryByText("Loading…")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // the old error goes at once, not when the second answer lands
+    expect(within(section).getByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1](Response.json(board));
+    expect(await within(section).findByRole("table", { name: "Leaderboard" })).toBeInTheDocument();
+    expect(within(section).queryByText("Loading…")).toBeNull();
+  });
+
   it("loads the other board when the squad changes", async () => {
     mockApi({
       [ROUTE]: () => board,
@@ -175,6 +217,45 @@ describe("Leaderboard", () => {
       expect(rowsOf(screen.getByRole("table", { name: "Leaderboard" }))).toHaveLength(1),
     );
     expect(screen.queryByText("Cy")).toBeNull();
+  });
+
+  it("ignores a late answer to a request it has moved on from", async () => {
+    const answers: Array<(res: Response) => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))),
+    );
+    // one turn of the event loop: time for an answer that has been read to reach the page
+    const turn = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    const shown = () => rowsOf(screen.getByRole("table", { name: "Leaderboard" }));
+
+    // there, away, and back again before anything has answered
+    const view = render(<Leaderboard squadId={SQUAD_ID} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    view.rerender(<Leaderboard squadId={OTHER_SQUAD} />);
+    await waitFor(() => expect(answers).toHaveLength(2));
+    view.rerender(<Leaderboard squadId={SQUAD_ID} />);
+    await waitFor(() => expect(answers).toHaveLength(3));
+    answers[2](Response.json(board));
+    await waitFor(() => expect(shown()).toHaveLength(3));
+
+    // the other squad's board straggles in
+    const late = Response.json({
+      window_days: 28,
+      entries: [entry({ user_id: ME, display_name: "Ana", is_me: true, sessions: 1 })],
+    });
+    const read = vi.spyOn(late, "json");
+    answers[1](late);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await read.mock.results[0].value;
+    await turn();
+    expect(shown()).toHaveLength(3);
+
+    // and the very first request fails long after it stopped mattering
+    answers[0](new Response("boom", { status: 500 }));
+    await turn();
+    expect(shown()).toHaveLength(3);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
