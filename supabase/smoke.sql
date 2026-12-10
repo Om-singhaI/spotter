@@ -148,6 +148,100 @@ end $$;
 commit;
 
 -- =============================================================================
+-- Streaks: the zone save and session_days, run on a lifter who exists only
+-- inside this transaction, so none of it is kept. Cy starts in New York and the
+-- save moves him to Chicago, where Sunday 6 December 2026 ends at 06:00 UTC on
+-- the 7th. One workout was started on the Saturday and has a set a second
+-- before that midnight and one on the stroke, the next starts on the stroke and
+-- a third is that Monday evening. Expected: one session on the 6th, dated by
+-- its first set, and two on the 7th. His finished workout with no sets, his
+-- open workout and everything Ana and Ben lifted add nothing. A zone Postgres
+-- does not know is refused and Chicago stays. Someone with no profile gets New
+-- York and no days.
+-- =============================================================================
+
+begin;
+insert into auth.users (id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.profiles (id, display_name) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Cy');
+-- the statement the API saves the browser's zone with
+insert into public.profiles as p (id, display_name, timezone)
+values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Cy', 'America/Chicago')
+on conflict (id) do update set timezone = excluded.timezone
+where p.timezone <> excluded.timezone;
+-- the API reads 22023, invalid_parameter_value, as: keep the zone already stored
+do $$ begin
+  insert into public.profiles as p (id, display_name, timezone)
+  values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Cy', 'Mars/Olympus_Mons')
+  on conflict (id) do update set timezone = excluded.timezone
+  where p.timezone <> excluded.timezone;
+  raise exception 'streaks: a zone Postgres does not know was stored';
+exception
+  when invalid_parameter_value then
+    null;
+end $$;
+insert into public.workouts (id, user_id, started_at, finished_at) values
+  ('c1c1c1c1-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-05 18:00+00', '2026-12-07 06:00+00'),
+  ('c2c2c2c2-0000-4000-8000-000000000002', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-07 06:00+00', '2026-12-07 07:00+00'),
+  ('c3c3c3c3-0000-4000-8000-000000000003', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-08 01:00+00', '2026-12-08 02:00+00'),
+  ('c4c4c4c4-0000-4000-8000-000000000004', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-08 20:00+00', '2026-12-08 21:00+00'),
+  ('c5c5c5c5-0000-4000-8000-000000000005', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-09 20:00+00', null);
+insert into public.workout_sets (workout_id, user_id, exercise_id, weight_kg, reps, performed_at) values
+  ('c1c1c1c1-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-07 05:59:59+00'),
+  ('c1c1c1c1-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-07 06:00:00+00'),
+  ('c2c2c2c2-0000-4000-8000-000000000002', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-07 06:00:00+00'),
+  ('c3c3c3c3-0000-4000-8000-000000000003', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-08 01:05:00+00'),
+  ('c5c5c5c5-0000-4000-8000-000000000005', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-09 20:05:00+00');
+-- word for word the text in docs/database.md and in the API; a unit test holds the three together
+prepare session_days(uuid) as
+with zone as (
+  select coalesce(
+    (select p.timezone from public.profiles p where p.id = $1),
+    'America/New_York'
+  ) as tz
+),
+sessions as (
+  select w.id, min(s.performed_at) as lifted_at
+  from public.workouts w
+  join public.workout_sets s on s.workout_id = w.id
+  where w.user_id = $1
+    and w.finished_at is not null
+  group by w.id
+),
+days as (
+  select (x.lifted_at at time zone z.tz)::date as day, count(*)::int as sessions
+  from sessions x
+  cross join zone z
+  group by 1
+)
+select z.tz as timezone,
+       to_char(now() at time zone z.tz, 'YYYY-MM-DD') as today,
+       coalesce(
+         (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'sessions', d.sessions)
+                          order by d.day desc)
+          from days d),
+         '[]'::json
+       ) as days
+from zone z;
+create temp table streak_days as
+  execute session_days('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+create temp table streak_days_nobody as
+  execute session_days('99999999-9999-4999-8999-999999999999');
+select * from streak_days;
+do $$ declare cy record; nobody record; begin
+  select * into strict cy from streak_days;
+  select * into strict nobody from streak_days_nobody;
+  if cy.timezone is distinct from 'America/Chicago'
+     or cy.today is distinct from to_char(now() at time zone 'America/Chicago', 'YYYY-MM-DD')
+     or cy.days::jsonb is distinct from '[{"day": "2026-12-07", "sessions": 2}, {"day": "2026-12-06", "sessions": 1}]' then
+    raise exception 'streaks: expected Chicago with two sessions on the 7th and one on the 6th, got %', cy;
+  end if;
+  if nobody.timezone is distinct from 'America/New_York' or nobody.days::jsonb is distinct from '[]' then
+    raise exception 'streaks: someone with no profile should get New York and no days, got %', nobody;
+  end if;
+end $$;
+rollback;
+
+-- =============================================================================
 -- Row level security: the same data seen through a user JWT and through anon.
 -- The Express API connects as postgres, which owns the tables and bypasses RLS,
 -- so this is the only place the policies get exercised until the web app talks
