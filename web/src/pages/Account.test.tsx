@@ -81,10 +81,22 @@ describe("Account units", () => {
   });
 
   it("sends nothing when the current unit is tapped", async () => {
-    const { calls } = mockApi({ "GET /me": () => me, "PATCH /me": () => me });
+    const sent: unknown[] = [];
+    mockApi({
+      "GET /me": () => me,
+      "PATCH /me": (body) => {
+        sent.push(body);
+        return { ...me, ...(body as object) };
+      },
+    });
     renderAccount();
     fireEvent.click(await screen.findByRole("button", { name: "Pounds" }));
-    expect(calls).not.toContain("PATCH /me");
+    // A request only leaves a moment after its tap, so looking right away would always find
+    // none. Let a real save go out and come back, then see that it was the only one.
+    fireEvent.click(screen.getByRole("button", { name: "Kilograms" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent).toEqual([{ weight_unit: "kg" }]);
+    await waitFor(() => expect(pressed("Kilograms")).toBe("true"));
   });
 
   it("says a switch leaves logged lifts alone", async () => {
