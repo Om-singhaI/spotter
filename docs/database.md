@@ -28,7 +28,7 @@ performed_at is when the set happened. It orders the ghost row and the charts an
 
 exercise_id references exercises without cascade but deferrable initially deferred. When an account is deleted, the cascade through the user's custom exercises can reach a set before the cascade through their workouts has removed it, and a plain check would fail right there; deferred, the check runs at commit, when both are gone. The API accepts an exercise_id on a set only when the row is a library row or a custom row owned by the same user; otherwise deleting the exercise owner's account would fail on the foreign key. Custom exercise names in the feed come from the API (service role or direct connection), not from RLS.
 
-Indexes: workout_sets_user_exercise_performed_idx (user_id, exercise_id, performed_at desc) is the ghost row, per user exercise history for the charts, the record check and leaderboard improvement, everything shaped like this user, this exercise, newest first. workout_sets_workout_exercise_idx (workout_id, exercise_id, performed_at) loads one workout, reads the ghost workout's sets for one exercise and backs the cascade from workouts. The unique constraint on (id, user_id, exercise_id) is only the target of the composite foreign key from personal_records.
+Indexes: workout_sets_user_exercise_performed_idx (user_id, exercise_id, performed_at desc) is the ghost row, per user exercise history for the charts, and the record check, everything shaped like this user, this exercise, newest first. workout_sets_workout_exercise_idx (workout_id, exercise_id, performed_at) loads one workout, reads the ghost workout's sets for one exercise and backs the cascade from workouts. The unique constraint on (id, user_id, exercise_id) is only the target of the composite foreign key from personal_records.
 
 ### personal_records
 
@@ -162,6 +162,60 @@ select m.user_id, m.display_name, m.joined_at,
           where s.user_id = m.user_id and w.finished_at is not null) as last_session_at
 from members m
 order by m.joined_at, m.user_id;
+```
+
+### Squad feed
+
+What the squad has been doing: the sets that were records and the workouts that were finished, newest first. The squad page asks for it again every 12 seconds while its tab is in view, so it has to stay cheap. members is the roster, and its join on the caller's own membership row is the authorization check: for someone outside the squad, or for a squad that does not exist, it is empty and so is the answer. records reads personal_records through personal_records_user_achieved_idx and folds the kinds one set beat into one event. finished is the finished workouts, timed by finished_at. Each keeps the last 30 days and its newest N, and the last select merges the two and keeps the newest N of both. exercises is joined without an owner check, which is how a squad mate's custom exercise gets its name.
+
+workout_sets is joined only for a member whose share_numbers is true, and the two number columns test it again, so a weight that is not shared never leaves the database. The caller's own rows follow the same rule, so everyone sees exactly what their squad mates see. No estimate is selected. An event's id is its set or its workout, never the personal_records row, because a recompute deletes and replays those rows. Nothing is hidden by join date, and a member who leaves takes their events along, because only current members are read.
+
+Before this statement the API reads the caller's membership row and weight_unit, and answers 404 without one. It fingerprints each answer and replies 204 to a poll that already has it. There is no time cursor, because a deleted set, a recompute or a change of share_numbers alters events that a cursor would already have passed.
+
+```sql
+-- prepare squad_feed(uuid, uuid, int)
+-- $1 squad_id, $2 the member who is asking, $3 how many events to return
+with members as (
+  select m.user_id, p.display_name, p.share_numbers
+  from public.squad_members me
+  join public.squad_members m on m.squad_id = me.squad_id
+  join public.profiles p on p.id = m.user_id
+  where me.squad_id = $1 and me.user_id = $2
+),
+records as (
+  select m.user_id, m.display_name, m.share_numbers,
+         r.set_id, r.exercise_id, r.achieved_at,
+         array_agg(r.kind order by r.kind) as kinds
+  from members m
+  join public.personal_records r
+    on r.user_id = m.user_id and r.achieved_at >= now() - interval '30 days'
+  group by m.user_id, m.display_name, m.share_numbers, r.set_id, r.exercise_id, r.achieved_at
+  order by r.achieved_at desc, r.set_id
+  limit $3
+),
+finished as (
+  select m.user_id, m.display_name, w.id as workout_id, w.finished_at
+  from members m
+  join public.workouts w
+    on w.user_id = m.user_id and w.finished_at >= now() - interval '30 days'
+  order by w.finished_at desc, w.id
+  limit $3
+)
+select 'record:' || r.set_id as id, 'record' as type, r.achieved_at as occurred_at,
+       r.user_id, r.display_name, (r.user_id = $2) as is_me,
+       e.name as exercise_name, r.kinds,
+       case when r.share_numbers then s.weight_kg::float8 end as weight_kg,
+       case when r.share_numbers then s.reps end as reps
+from records r
+join public.exercises e on e.id = r.exercise_id
+left join public.workout_sets s on s.id = r.set_id and r.share_numbers
+union all
+select 'workout:' || f.workout_id, 'workout', f.finished_at,
+       f.user_id, f.display_name, (f.user_id = $2),
+       null::text, null::text[], null::float8, null::int
+from finished f
+order by occurred_at desc, id
+limit $3;
 ```
 
 ### Streaks

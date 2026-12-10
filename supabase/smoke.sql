@@ -1,7 +1,10 @@
 \set ON_ERROR_STOP on
 -- Spotter smoke test for supabase/migrations/20260928120000_init.sql. Seeds two users, then runs
--- the ghost row query, the record check and the squad leaderboard, each asserted by a DO block.
--- One transaction: a failed assertion stops psql before the commit, a pass keeps the rows.
+-- the ghost row query, the record check, the squad leaderboard and the squad feed, each asserted
+-- by a DO block. One transaction: a failed assertion stops psql before the commit, a pass keeps
+-- the rows. Three more transactions follow and each is rolled back, so the kept rows stay as
+-- they were: the streak query and the zone save on a lifter of their own, row level security as
+-- a signed in user and as anon, and the unit switch with the set select behind the plate line.
 begin;
 insert into auth.users (id) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
@@ -156,6 +159,83 @@ do $$ declare ana record; ben record; begin
   end if;
   if (select count(*) from leaderboard_outsider) <> 0 then
     raise exception 'leaderboard: someone outside the squad can read it';
+  end if;
+end $$;
+
+-- 4. Squad feed. Expected for Ana: eight events from the last 30 days, newest first (Ben's first
+--    workout and its record are 40 days old and stay out). A set that beat several kinds is one
+--    event. Ben shares his numbers, so his record carries 90 x 6; Ana does not, so hers carry
+--    none. Someone outside the squad gets nothing. A temp table keeps no order of its own, so
+--    the order is checked by asking for two events: the newest workout and the newest record
+--    must be the two that come back.
+prepare squad_feed(uuid, uuid, int) as
+with members as (
+  select m.user_id, p.display_name, p.share_numbers
+  from public.squad_members me
+  join public.squad_members m on m.squad_id = me.squad_id
+  join public.profiles p on p.id = m.user_id
+  where me.squad_id = $1 and me.user_id = $2
+),
+records as (
+  select m.user_id, m.display_name, m.share_numbers,
+         r.set_id, r.exercise_id, r.achieved_at,
+         array_agg(r.kind order by r.kind) as kinds
+  from members m
+  join public.personal_records r
+    on r.user_id = m.user_id and r.achieved_at >= now() - interval '30 days'
+  group by m.user_id, m.display_name, m.share_numbers, r.set_id, r.exercise_id, r.achieved_at
+  order by r.achieved_at desc, r.set_id
+  limit $3
+),
+finished as (
+  select m.user_id, m.display_name, w.id as workout_id, w.finished_at
+  from members m
+  join public.workouts w
+    on w.user_id = m.user_id and w.finished_at >= now() - interval '30 days'
+  order by w.finished_at desc, w.id
+  limit $3
+)
+select 'record:' || r.set_id as id, 'record' as type, r.achieved_at as occurred_at,
+       r.user_id, r.display_name, (r.user_id = $2) as is_me,
+       e.name as exercise_name, r.kinds,
+       case when r.share_numbers then s.weight_kg::float8 end as weight_kg,
+       case when r.share_numbers then s.reps end as reps
+from records r
+join public.exercises e on e.id = r.exercise_id
+left join public.workout_sets s on s.id = r.set_id and r.share_numbers
+union all
+select 'workout:' || f.workout_id, 'workout', f.finished_at,
+       f.user_id, f.display_name, (f.user_id = $2),
+       null::text, null::text[], null::float8, null::int
+from finished f
+order by occurred_at desc, id
+limit $3;
+create temp table feed as
+  execute squad_feed('eeeeeeee-0000-4000-8000-00000000000e', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 20);
+create temp table feed_outsider as
+  execute squad_feed('eeeeeeee-0000-4000-8000-00000000000e', '99999999-9999-4999-8999-999999999999', 20);
+create temp table feed_newest as
+  execute squad_feed('eeeeeeee-0000-4000-8000-00000000000e', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2);
+select * from feed;
+do $$ declare got text; begin
+  select string_agg(type || ':' || display_name || coalesce(':' || weight_kg || 'x' || reps, ''), ' ' order by occurred_at desc, id)
+    into got from feed;
+  if got is distinct from 'workout:Ana record:Ana workout:Ben record:Ben:90x6 workout:Ana record:Ana record:Ana record:Ana' then
+    raise exception 'squad feed: wrong events, times or numbers, got %', coalesce(got, 'nothing');
+  end if;
+  select string_agg(id, ' ' order by id) into got from feed_newest;
+  if got is distinct from 'record:dddddddd-0000-4000-8000-000000000005 workout:a2a2a2a2-0000-4000-8000-000000000002' then
+    raise exception 'squad feed: not newest first, a limit of two gave %', coalesce(got, 'nothing');
+  end if;
+  if (select kinds from feed where id = 'record:dddddddd-0000-4000-8000-000000000005')
+     is distinct from array['max_e1rm', 'max_reps_at_weight'] then
+    raise exception 'squad feed: a set that beat two kinds should be one event that names both';
+  end if;
+  if exists (select 1 from feed where is_me is distinct from (display_name = 'Ana')) then
+    raise exception 'squad feed: is_me should mark Ana''s events and only hers';
+  end if;
+  if (select count(*) from feed_outsider) <> 0 then
+    raise exception 'squad feed: someone outside the squad can read it';
   end if;
 end $$;
 commit;
