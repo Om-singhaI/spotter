@@ -63,10 +63,8 @@ if (keep && squadName === null) {
   console.error(`${email} already has ${count} finished workouts; pass --force to replace them`);
   process.exit(1);
 }
-if (force) {
-  await sql`delete from public.workouts where user_id = ${user.id}`;
-}
 
+// checked before --force wipes anything, so a missing lift cannot cost the account its history
 const writing: Habit[] = [...(keep ? [] : [presenter]), ...(squadName === null ? [] : mates)];
 const ids = [...new Set(writing.flatMap(liftIds))];
 const found = await sql<{ id: string }[]>`select id from public.exercises where id = any(${ids})`;
@@ -74,6 +72,9 @@ const missing = ids.filter((id) => !found.some((f) => f.id === id));
 if (missing.length > 0) {
   console.error(`missing exercises ${missing.join(", ")}: run npm run seed first`);
   process.exit(1);
+}
+if (force) {
+  await sql`delete from public.workouts where user_id = ${user.id}`;
 }
 
 const now = new Date();
