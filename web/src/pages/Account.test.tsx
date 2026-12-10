@@ -86,6 +86,40 @@ describe("Account units", () => {
     expect(screen.getByRole("button", { name: "Kilograms" })).toBeEnabled();
   });
 
+  it("drops the error line and saves when the lifter tries again", async () => {
+    let down = true;
+    mockApi({
+      "GET /me": () => me,
+      "PATCH /me": (body) => {
+        if (down) throw new Error("down");
+        return { ...me, ...(body as object) };
+      },
+    });
+    renderAccount();
+    const kilograms = await screen.findByRole("button", { name: "Kilograms" });
+    fireEvent.click(kilograms);
+    await screen.findByRole("alert");
+    down = false;
+    fireEvent.click(kilograms);
+    // the old error goes as soon as the next try starts
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(pressed("Kilograms")).toBe("true"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("locks both chips while a save is on its way", async () => {
+    mockApi({ "GET /me": () => me, "PATCH /me": (body) => ({ ...me, ...(body as object) }) });
+    renderAccount();
+    const kilograms = await screen.findByRole("button", { name: "Kilograms" });
+    const pounds = screen.getByRole("button", { name: "Pounds" });
+    fireEvent.click(kilograms);
+    expect(kilograms).toBeDisabled();
+    expect(pounds).toBeDisabled();
+    await waitFor(() => expect(pressed("Kilograms")).toBe("true"));
+    expect(kilograms).toBeEnabled();
+    expect(pounds).toBeEnabled();
+  });
+
   it("sends nothing when the current unit is tapped", async () => {
     const sent: unknown[] = [];
     mockApi({
