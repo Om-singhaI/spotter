@@ -21,7 +21,7 @@ export type FeedEvent = {
 
 export type SquadFeed = { unit: "kg" | "lb"; events: FeedEvent[] };
 
-// The squad feed from docs/database.md: the newest record sets and finished workouts of the
+// The squad feed from docs/database.md: the newest record sets and finished sessions of the
 // squad's current members over the last 30 days. Null means the caller is not a member, or
 // the squad does not exist. The numbers are decided here in SQL, also for the caller's own
 // rows, so a weight that is not shared never leaves the database.
@@ -59,10 +59,13 @@ export async function squadFeed(
       limit ${limit}
     ),
     finished as (
+      -- only a session, a finished workout with at least one set, as streaks and the
+      -- leaderboard count it: Finish and the delete of a last set can overlap and leave none
       select m.user_id, m.display_name, w.id as workout_id, w.finished_at
       from members m
       join public.workouts w
         on w.user_id = m.user_id and w.finished_at >= now() - interval '30 days'
+        and exists (select 1 from public.workout_sets s where s.workout_id = w.id)
       order by w.finished_at desc, w.id
       limit ${limit}
     )

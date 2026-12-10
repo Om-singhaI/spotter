@@ -60,6 +60,19 @@ describe("completedWorkouts", () => {
       "where v.workout_id = w.id and v.user_id = w.user_id and not v.is_warmup",
     );
   });
+
+  // Finish and the delete of the last set can overlap and leave a finished workout empty.
+  // Streaks, the leaderboard and the feed do not count it, so history must not list it, and
+  // it has to go before the page is cut or a page would come back short.
+  it("leaves out a finished workout with no sets before it cuts the page", async () => {
+    query.mockResolvedValueOnce([]);
+    await completedWorkouts(USER_ID, 20, 0);
+    expect(sent().text).toContain(
+      "from public.workouts where user_id = $ and finished_at is not null " +
+        "and exists (select 1 from public.workout_sets x where x.workout_id = workouts.id) " +
+        "order by started_at desc, id desc limit $ offset $ ) w",
+    );
+  });
 });
 
 describe("completedWorkout", () => {
@@ -70,6 +83,15 @@ describe("completedWorkout", () => {
     const { text, values } = sent();
     expect(text).toContain("where id = $ and user_id = $ and finished_at is not null");
     expect(values).toEqual([WORKOUT_ID, USER_ID]);
+  });
+
+  it("does not open a finished workout that has no sets", async () => {
+    query.mockResolvedValueOnce([]);
+    await completedWorkout(USER_ID, WORKOUT_ID);
+    expect(sent().text).toContain(
+      "where id = $ and user_id = $ and finished_at is not null " +
+        "and exists (select 1 from public.workout_sets x where x.workout_id = workouts.id)",
+    );
   });
 
   it("gives null when there is no such workout", async () => {

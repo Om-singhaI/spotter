@@ -166,9 +166,9 @@ order by m.joined_at, m.user_id;
 
 ### Squad feed
 
-What the squad has been doing: the sets that were records and the workouts that were finished, newest first. The squad page asks for it again every 12 seconds while its tab is in view, so it has to stay cheap. members is the roster, and its join on the caller's own membership row is the authorization check: for someone outside the squad, or for a squad that does not exist, it is empty and so is the answer. records reads personal_records through personal_records_user_achieved_idx and folds the kinds one set beat into one event. finished is the finished workouts, timed by finished_at. Each keeps the last 30 days and its newest N, and the last select merges the two and keeps the newest N of both. exercises is joined without an owner check, which is how a squad mate's custom exercise gets its name.
+What the squad has been doing: the sets that were records and the workouts that were finished, newest first. The squad page asks for it again every 12 seconds while its tab is in view, so it has to stay cheap. members is the roster, and its join on the caller's own membership row is the authorization check: for someone outside the squad, or for a squad that does not exist, it is empty and so is the answer. records reads personal_records through personal_records_user_achieved_idx and folds the kinds one set beat into one event. finished is the finished workouts that have at least one set, the same sessions streaks and the leaderboard count, timed by finished_at. A workout can be left finished with no sets when Finish and the delete of its last set overlap, and that one is no event. Each keeps the last 30 days and its newest N, and the last select merges the two and keeps the newest N of both. exercises is joined without an owner check, which is how a squad mate's custom exercise gets its name.
 
-workout_sets is joined only for a member whose share_numbers is true, and the two number columns test it again, so a weight that is not shared never leaves the database. The caller's own rows follow the same rule, so everyone sees exactly what their squad mates see. No estimate is selected. An event's id is its set or its workout, never the personal_records row, because a recompute deletes and replays those rows. Nothing is hidden by join date, and a member who leaves takes their events along, because only current members are read.
+A set's numbers are read only for a member whose share_numbers is true, and the two number columns test it again, so a weight that is not shared never leaves the database. The finished part only asks whether a set exists and selects nothing from it. The caller's own rows follow the same rule, so everyone sees exactly what their squad mates see. No estimate is selected. An event's id is its set or its workout, never the personal_records row, because a recompute deletes and replays those rows. Nothing is hidden by join date, and a member who leaves takes their events along, because only current members are read.
 
 Before this statement the API reads the caller's membership row and weight_unit, and answers 404 without one. It fingerprints each answer and replies 204 to a poll that already has it. There is no time cursor, because a deleted set, a recompute or a change of share_numbers alters events that a cursor would already have passed.
 
@@ -198,6 +198,7 @@ finished as (
   from members m
   join public.workouts w
     on w.user_id = m.user_id and w.finished_at >= now() - interval '30 days'
+    and exists (select 1 from public.workout_sets s where s.workout_id = w.id)
   order by w.finished_at desc, w.id
   limit $3
 )

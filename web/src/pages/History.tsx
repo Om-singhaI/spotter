@@ -147,7 +147,7 @@ export default function HistoryPage() {
 
       {!loading && !error && workouts.length === 0 && (
         <p className="sec mt-4">
-          No completed workouts yet.{" "}
+          No finished workouts yet.{" "}
           <Link to="/workout" className="link py-3 text-ink">
             Log a workout
           </Link>

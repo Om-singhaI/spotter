@@ -106,8 +106,11 @@ export type WorkoutHistoryEntry = Workout & {
 
 export type WorkoutHistoryPage = { workouts: WorkoutHistoryEntry[]; has_more: boolean };
 
-// Only finished workouts appear in history. Load one extra row to signal if another
-// page exists, and count distinct record-earning sets (not record kinds).
+// History lists sessions: finished workouts with at least one set, the rule streaks, the
+// leaderboard and the feed go by. A finished workout can be left with no sets when the delete
+// of its last set and Finish overlap, and it is left out before the page is cut. Load one
+// extra row to signal if another page exists, and count distinct record-earning sets (not
+// record kinds).
 export async function completedWorkouts(
   userId: string,
   limit: number,
@@ -127,6 +130,7 @@ export async function completedWorkouts(
       select id, user_id, started_at, finished_at
       from public.workouts
       where user_id = ${userId} and finished_at is not null
+        and exists (select 1 from public.workout_sets x where x.workout_id = workouts.id)
       order by started_at desc, id desc
       limit ${limit + 1} offset ${offset}
     ) w
@@ -138,12 +142,14 @@ export async function completedWorkouts(
   return { workouts: rows.slice(0, limit), has_more: rows.length > limit };
 }
 
-// Never expose someone else's workout or an unfinished workout through history.
+// Never expose someone else's workout or an unfinished workout through history, nor a
+// finished one with no sets, which the list above leaves out as well.
 export async function completedWorkout(userId: string, workoutId: string): Promise<Workout | null> {
   const [row] = await sql<Workout[]>`
     select id, started_at, finished_at
     from public.workouts
     where id = ${workoutId} and user_id = ${userId} and finished_at is not null
+      and exists (select 1 from public.workout_sets x where x.workout_id = workouts.id)
   `;
   return row ?? null;
 }
@@ -228,9 +234,9 @@ export async function addSet(userId: string, workoutId: string, set: NewSet): Pr
   });
 }
 
-// Only sets in the open workout can be removed, so a finished session never ends up
-// empty. Records for the exercise are then rebuilt from the deleted set's time onward,
-// since only later sets can have been measured against it.
+// A set can be removed only while its workout is open. Records for the exercise are then
+// rebuilt from the deleted set's time onward, since only later sets can have been measured
+// against it.
 export async function deleteSet(userId: string, setId: string): Promise<boolean> {
   return sql.begin(async (tx) => {
     const rows = await tx<{ exercise_id: string; performed_at: Date; is_warmup: boolean }[]>`

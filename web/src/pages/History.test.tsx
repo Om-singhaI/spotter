@@ -88,7 +88,7 @@ describe("Workout history", () => {
   it("shows an empty state for users without completed workouts", async () => {
     mockRequests(() => ({ workouts: [], has_more: false }));
     renderHistory();
-    expect(await screen.findByText("No completed workouts yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No finished workouts yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Log a workout" })).toHaveAttribute("href", "/workout");
   });
 
@@ -216,7 +216,7 @@ describe("Workout history", () => {
     );
     renderHistory();
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load workout history.");
-    expect(screen.queryByText("No completed workouts yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No finished workouts yet.")).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Completed workouts" })).not.toBeInTheDocument();
   });
 
