@@ -40,7 +40,7 @@ describe("Account units", () => {
   it("saves a switch to kilograms and still shows it after a reload", async () => {
     let saved = "lb";
     const sent: unknown[] = [];
-    mockApi({
+    const { fetchMock } = mockApi({
       "GET /me": () => ({ ...me, weight_unit: saved }),
       "PATCH /me": (body) => {
         sent.push(body);
@@ -54,6 +54,12 @@ describe("Account units", () => {
     expect(pressed("Pounds")).toBe("false");
     // exactly the one field the API accepts
     expect(sent).toEqual([{ weight_unit: "kg" }]);
+    // it carries the session token and says it is JSON; the API refuses a save without either
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(patch?.[1]?.headers).toEqual({
+      Authorization: "Bearer fake-access-token",
+      "Content-Type": "application/json",
+    });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     first.unmount();
