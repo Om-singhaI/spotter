@@ -19,13 +19,16 @@ insert into public.exercises (id, owner_id, name, category) values
 -- the seed may already have loaded the two library rows; keep whatever is there
 on conflict (id) do nothing;
 -- Ana trained 10 days and 1 day ago, Ben 40 days and 2 days ago, and those four are finished.
--- Ben also has a workout open right now, which is not a session until he finishes it.
+-- Ben also has a workout open right now, which is not a session until he finishes it, and one
+-- he finished two hours ago that was left with no sets, which is no session at all: Finish and
+-- the delete of a last set can overlap and leave one like it behind.
 insert into public.workouts (id, user_id, started_at, finished_at) values
   ('a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '10 days', now() - interval '10 days' + interval '1 hour'),
   ('a2a2a2a2-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '1 day',   now() - interval '1 day'   + interval '1 hour'),
   ('b1b1b1b1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '40 days', now() - interval '40 days' + interval '1 hour'),
   ('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '2 days',  now() - interval '2 days'  + interval '1 hour'),
-  ('b3b3b3b3-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '1 hour',  null);
+  ('b3b3b3b3-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '1 hour',  null),
+  ('b4b4b4b4-0000-4000-8000-000000000004', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '3 hours', now() - interval '2 hours');
 -- Ana's first bench day has a flagged warmup at the working weight with more reps than her new
 -- set, so a record check that ignores is_warmup fails below. The set in Ben's open workout
 -- beats nothing he has lifted before, so it earns no record.
@@ -111,9 +114,10 @@ on conflict (set_id, kind) do nothing;
 -- 3. Leaderboard, as Ana asks for it. A session is a finished workout with at least one set,
 --    dated by its first set, and the window is each member's last 28 local days. Nothing here
 --    reads a weight. Expected: Ana 2 sessions and 4 record sets, Ben 1 session and 1 record
---    set because his workout 40 days ago is outside the window and the one he has open is not
---    a session yet. Ana's last session is the more recent one, because the set Ben logged
---    an hour ago is in that open workout. Someone outside the squad gets no rows at all.
+--    set because his workout 40 days ago is outside the window, the one he has open is not
+--    a session yet and the one he finished with no sets never will be. Ana's last session is
+--    the more recent one, because the set Ben logged an hour ago is in that open workout.
+--    Someone outside the squad gets no rows at all.
 prepare leaderboard(uuid, uuid) as
 with members as (
   select m.user_id, m.joined_at, p.display_name,
@@ -163,11 +167,12 @@ do $$ declare ana record; ben record; begin
 end $$;
 
 -- 4. Squad feed. Expected for Ana: eight events from the last 30 days, newest first (Ben's first
---    workout and its record are 40 days old and stay out). A set that beat several kinds is one
---    event. Ben shares his numbers, so his record carries 90 x 6; Ana does not, so hers carry
---    none. Someone outside the squad gets nothing. A temp table keeps no order of its own, so
---    the order is checked by asking for two events: the newest workout and the newest record
---    must be the two that come back.
+--    workout and its record are 40 days old and stay out). The workout Ben finished with no
+--    sets is the newest thing anyone finished, and it is no event, because only a session is
+--    one. A set that beat several kinds is one event. Ben shares his numbers, so his record
+--    carries 90 x 6; Ana does not, so hers carry none. Someone outside the squad gets nothing.
+--    A temp table keeps no order of its own, so the order is checked by asking for two events:
+--    the newest workout and the newest record must be the two that come back.
 prepare squad_feed(uuid, uuid, int) as
 with members as (
   select m.user_id, p.display_name, p.share_numbers
@@ -192,6 +197,7 @@ finished as (
   from members m
   join public.workouts w
     on w.user_id = m.user_id and w.finished_at >= now() - interval '30 days'
+    and exists (select 1 from public.workout_sets s where s.workout_id = w.id)
   order by w.finished_at desc, w.id
   limit $3
 )

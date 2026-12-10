@@ -12,8 +12,14 @@ const SQUAD_ID = "eeeeeeee-0000-4000-8000-00000000000e";
 // CI has no database, so nothing here runs SQL. These tests hold the text the API sends to
 // the text that supabase/smoke.sql runs and checks on a real database, because this is the
 // only statement that decides whether one member sees another's weight.
-const smoke = readFileSync(new URL("../../../supabase/smoke.sql", import.meta.url), "utf8");
-const proven = /prepare squad_feed\(uuid, uuid, int\) as([^;]+);/.exec(smoke)?.[1] ?? "";
+const fromRoot = (path: string) =>
+  readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+const proven =
+  /prepare squad_feed\(uuid, uuid, int\) as([^;]+);/.exec(fromRoot("supabase/smoke.sql"))?.[1] ??
+  "";
+// the sql block under the Squad feed heading in docs/database.md, without its closing semicolon
+const documented =
+  /### Squad feed\n[^]*?```sql\n([^;]+);\n```/.exec(fromRoot("docs/database.md"))?.[1] ?? "";
 
 // Comment lines and line breaks do not count.
 const tidy = (text: string) =>
@@ -73,5 +79,20 @@ describe("squadFeed", () => {
     expect(sql).toHaveBeenCalledTimes(2);
     // the API writes ::uuid after the caller's id; in the smoke file the prepare line names it
     expect(sent(sql.mock.calls[1]).replaceAll("$2::uuid", "$2")).toBe(tidy(proven));
+  });
+
+  it("is the statement docs/database.md shows under Squad feed", () => {
+    expect(tidy(proven)).not.toBe("");
+    expect(tidy(documented)).toBe(tidy(proven));
+  });
+
+  // Finish and the delete of a last set can overlap and leave a finished workout with no
+  // sets. Streaks and the leaderboard do not count it, so the feed must not announce it.
+  it("takes a finished workout as an event only when it has a set", () => {
+    expect(tidy(proven)).toContain(
+      "join public.workouts w on w.user_id = m.user_id and w.finished_at >= now() - interval '30 days' " +
+        "and exists (select 1 from public.workout_sets s where s.workout_id = w.id) " +
+        "order by w.finished_at desc, w.id limit $3",
+    );
   });
 });
