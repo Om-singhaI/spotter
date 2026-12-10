@@ -151,6 +151,14 @@ if (squadName !== null) {
       const wanted = Object.keys(accounts[0]) as (keyof (typeof accounts)[number])[];
       const columns = wanted.filter((c) => present.some((p) => p.column_name === c));
       await tx`insert into auth.users ${tx(accounts, columns)} on conflict do nothing`;
+      // a row skipped for its address, not its id, means someone signed up with a mate's email
+      const made = await tx<{ id: string; email: string }[]>`
+        select id, email from auth.users where id = any(${mateIds})
+      `;
+      const taken = mates.filter((m) => !made.some((u) => u.id === m.id && u.email === m.email));
+      if (taken.length > 0) {
+        throw new Error(`another account already uses ${taken.map((m) => m.email).join(", ")}`);
+      }
       const profiles = mates.map((m) => ({
         id: m.id,
         display_name: m.name,
