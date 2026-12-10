@@ -5,6 +5,7 @@ import { nameFor } from "../me/name.js";
 import { ensureProfile } from "../me/repo.js";
 import { clearMisses, isBlocked, recordMiss } from "./attempts.js";
 import { generateJoinCode, normalizeJoinCode } from "./code.js";
+import { LEADERBOARD_DAYS, rankLeaderboard } from "./leaderboard.js";
 import * as repo from "./repo.js";
 
 export const squadsRouter = Router();
@@ -80,6 +81,22 @@ squadsRouter.get("/squads/:id", requireUser, async (req, res) => {
     return;
   }
   res.json(detail);
+});
+
+// Not a member reads the same as no such squad, as it does for the roster. The repo hands
+// back counts in roster order and the ranking rule lives in rankLeaderboard.
+squadsRouter.get("/squads/:id/leaderboard", requireUser, async (req, res) => {
+  const params = idParam.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: "bad squad id" });
+    return;
+  }
+  const rows = await repo.leaderboardRows(currentUser(res).id, params.data.id);
+  if (!rows) {
+    res.status(404).json({ error: "no squad with that id" });
+    return;
+  }
+  res.json({ window_days: LEADERBOARD_DAYS, entries: rankLeaderboard(rows) });
 });
 
 squadsRouter.delete("/squads/:id/members/me", requireUser, async (req, res) => {
