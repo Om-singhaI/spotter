@@ -52,7 +52,7 @@ Sprints are two weeks because the course asks for that, but we ship something ev
 
 ## Database
 
-PostgreSQL on Supabase. The schema lives in `supabase/migrations/` and is explained in [docs/database.md](docs/database.md), which also has the diagram, the units decision, the row level security model, and the SQL for the ghost row, the record check, and the leaderboard.
+PostgreSQL on Supabase. The schema lives in `supabase/migrations/` and is explained in [docs/database.md](docs/database.md), which also has the diagram, the units decision, the row level security model, and the SQL for the queries that matter most.
 
 To run it locally you need Docker and the Supabase CLI:
 
@@ -63,7 +63,7 @@ supabase db reset --local
 
 The first command starts Postgres on port 54342 and the API gateway with auth on port 54341; studio, storage, realtime, and the rest stay switched off in `supabase/config.toml`. Auth signs tokens with a local key that the API verifies through the JWKS endpoint, the same way a hosted project works. The second wipes that database and applies every migration in order. Local ports are in the 5434x range so they do not clash with another project's stack.
 
-There is a smoke test that loads fake data, asserts the three core queries return the right answers, and checks that row level security hides other people's sets from a signed in user and everything from anonymous requests:
+There is a smoke test that loads fake data, asserts the core queries return the right answers, and checks that row level security hides other people's sets from a signed in user and everything from anonymous requests:
 
 ```bash
 psql "postgresql://postgres:postgres@127.0.0.1:54342/postgres" -v ON_ERROR_STOP=1 -f supabase/smoke.sql

@@ -404,6 +404,34 @@ describe("the squad page", () => {
     expect(follows(list, members)).toBe(true);
   });
 
+  it("puts the feed above the leaderboard, and both above the members", async () => {
+    mockApi({
+      [`GET /squads/${SQUAD_ID}`]: () => detail,
+      [FEED]: () => feedAt(new Date()),
+      [`GET /squads/${SQUAD_ID}/leaderboard`]: () => ({
+        window_days: 28,
+        entries: [
+          {
+            rank: 1,
+            user_id: ME,
+            display_name: "Ana",
+            is_me: true,
+            sessions: 3,
+            records: 2,
+            last_session_at: "2026-11-30T10:00:00Z",
+          },
+        ],
+      }),
+    });
+    renderAt(`/squads/${SQUAD_ID}`);
+    const list = await screen.findByRole("list", { name: "Squad feed" });
+    const board = await screen.findByRole("table", { name: "Leaderboard" });
+    const members = screen.getByRole("table", { name: "Members" });
+    expect(follows(list, board)).toBe(true);
+    expect(follows(board, members)).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("leaves the page as it was when the API has no feed route", async () => {
     const api = mockApi({ [`GET /squads/${SQUAD_ID}`]: () => detail });
     renderAt(`/squads/${SQUAD_ID}`);
