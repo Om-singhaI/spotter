@@ -28,8 +28,16 @@ const squads = [
     joined_at: "2026-11-01T10:00:00Z",
   },
 ];
+const stats = {
+  timezone: "America/Chicago",
+  week_start: "2026-12-07",
+  week_end: "2026-12-13",
+  sessions_this_week: 2,
+  streak_weeks: 7,
+};
 const base = {
   "GET /me": () => ({ display_name: "Om Singhal", weight_unit: "lb" }),
+  "GET /me/stats": () => stats,
   "GET /workouts/current": () => ({ workout: null, sets: [] }),
   "GET /progress": () => ({ exercises: lifts }),
   "GET /squads": () => ({ squads }),
@@ -82,6 +90,16 @@ describe("Home for a signed in lifter", () => {
     const iron = within(mine).getByRole("link", { name: /Purdue Iron/ });
     expect(iron).toHaveAttribute("href", "/squads/22222222-2222-4222-8222-222222222222");
     expect(iron).toHaveTextContent(/3 members/);
+  });
+
+  it("links to the workout history from the Logbook section", async () => {
+    mockApi(base);
+    renderAt("/", true);
+    const logbook = await screen.findByRole("region", { name: "Logbook" });
+    expect(within(logbook).getByRole("link", { name: /Workout history/ })).toHaveAttribute(
+      "href",
+      "/history",
+    );
   });
 
   it("shows the five sections in the tab bar with Home marked current", async () => {
@@ -177,6 +195,103 @@ describe("Home for a signed in lifter", () => {
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("list", { name: "Your squads" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("This week on Home", () => {
+  // the big number that sits above a label
+  const figure = (region: HTMLElement, label: string) =>
+    within(region).getByText(label).previousElementSibling;
+
+  it("shows the sessions this week, the streak and the days the week covers", async () => {
+    mockApi(base);
+    renderAt("/", true);
+    const week = await screen.findByRole("region", { name: "This week" });
+    await waitFor(() => expect(week).toHaveTextContent("Mon 7 to Sun 13"));
+    expect(figure(week, "Sessions")).toHaveTextContent(/^2$/);
+    expect(figure(week, "Week streak")).toHaveTextContent(/^7$/);
+    expect(within(week).getByText("7 weeks in a row with a workout.")).toBeInTheDocument();
+    // it sits between the start button and the recent lifts
+    const start = screen.getByRole("button", { name: "Start workout" });
+    const recent = screen.getByRole("region", { name: "Recent lifts" });
+    expect(start.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(week.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("asks once, with the zone the device is set to", async () => {
+    const api = mockApi(base);
+    renderAt("/", true);
+    const week = await screen.findByRole("region", { name: "This week" });
+    await waitFor(() => expect(week).toHaveTextContent("Week streak"));
+    const asked = api.fetchMock.mock.calls
+      .map(([url]) => url)
+      .filter((url) => url.startsWith("/api/me/stats"));
+    expect(asked).toHaveLength(1);
+    // no zone is written here: the tests run in whatever zone the machine has
+    expect(asked[0]).toMatch(/^\/api\/me\/stats\?tz=[A-Za-z][A-Za-z0-9_%.-]*$/);
+  });
+
+  it("says how to keep a streak going when this week has no session yet", async () => {
+    mockApi({
+      ...base,
+      "GET /me/stats": () => ({ ...stats, sessions_this_week: 0, streak_weeks: 6 }),
+    });
+    renderAt("/", true);
+    const week = await screen.findByRole("region", { name: "This week" });
+    expect(
+      await within(week).findByText("Finish a workout by Sunday to keep the streak going."),
+    ).toBeInTheDocument();
+    expect(figure(week, "Sessions")).toHaveTextContent(/^0$/);
+    expect(figure(week, "Week streak")).toHaveTextContent(/^6$/);
+  });
+
+  it("invites a first session when there is no streak", async () => {
+    mockApi({
+      ...base,
+      "GET /me/stats": () => ({ ...stats, sessions_this_week: 0, streak_weeks: 0 }),
+    });
+    renderAt("/", true);
+    const week = await screen.findByRole("region", { name: "This week" });
+    expect(
+      await within(week).findByText("No streak yet. Finish a workout this week to start one."),
+    ).toBeInTheDocument();
+    expect(figure(week, "Sessions")).toHaveTextContent(/^0$/);
+    expect(figure(week, "Week streak")).toHaveTextContent(/^0$/);
+  });
+
+  it("writes one session in the singular and marks a new streak", async () => {
+    mockApi({
+      ...base,
+      "GET /me/stats": () => ({ ...stats, sessions_this_week: 1, streak_weeks: 1 }),
+    });
+    renderAt("/", true);
+    const week = await screen.findByRole("region", { name: "This week" });
+    expect(await within(week).findByText("First week of a new streak.")).toBeInTheDocument();
+    expect(figure(week, "Session")).toHaveTextContent(/^1$/);
+    expect(within(week).queryByText("Sessions")).toBeNull();
+  });
+
+  it("leaves the section empty under the shared alert when the numbers cannot load", async () => {
+    let fail = true;
+    mockApi({
+      ...base,
+      "GET /me/stats": () => {
+        if (fail) throw new Error("down");
+        return stats;
+      },
+    });
+    renderAt("/", true);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load everything.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(await screen.findByRole("list", { name: "Recent lifts" })).toBeInTheDocument();
+    const week = screen.getByRole("region", { name: "This week" });
+    expect(within(week).queryByText("Week streak")).toBeNull();
+    expect(week).not.toHaveTextContent("Mon");
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await within(week).findByText("Week streak")).toBeInTheDocument();
+    expect(week).toHaveTextContent("Mon 7 to Sun 13");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

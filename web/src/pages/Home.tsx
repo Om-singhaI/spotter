@@ -5,6 +5,7 @@ import { apiGet, apiPost } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import type { ExerciseHistory } from "../progress/types";
 import { plural, relativeDay, type SquadSummary } from "../squads/types";
+import { browserZone, statsPath, streakLine, weekRange, type WeekStats } from "../stats/types";
 import { groupByExercise, startedLabel, type CurrentWorkout } from "../workout/types";
 import Page from "../ui/Page";
 import Section from "../ui/Section";
@@ -39,6 +40,7 @@ function Aside({ to, label, children }: { to: string; label: string; children: s
 function Dashboard() {
   const [me, setMe] = useState<Me | null>(null);
   const [current, setCurrent] = useState<CurrentWorkout | null>(null);
+  const [stats, setStats] = useState<WeekStats | null>(null);
   const [lifts, setLifts] = useState<ExerciseHistory[] | null>(null);
   const [squads, setSquads] = useState<SquadSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -58,6 +60,9 @@ function Dashboard() {
       .catch(fail);
     apiGet<CurrentWorkout>("/workouts/current")
       .then((data) => active && setCurrent(data))
+      .catch(fail);
+    apiGet<WeekStats>(statsPath(browserZone()))
+      .then((data) => active && setStats(data))
       .catch(fail);
     apiGet<{ exercises: ExerciseHistory[] }>("/progress")
       .then((data) => active && setLifts(data.exercises))
@@ -136,6 +141,29 @@ function Dashboard() {
       </div>
 
       <Section
+        title="This week"
+        aside={stats?.week_start ? weekRange(stats.week_start, stats.week_end) : undefined}
+      >
+        {stats?.week_start && (
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-6">
+              <div>
+                <p className="num-xl">{stats.sessions_this_week}</p>
+                <p className="cap mt-1.5">
+                  {stats.sessions_this_week === 1 ? "Session" : "Sessions"}
+                </p>
+              </div>
+              <div>
+                <p className="num-xl">{stats.streak_weeks}</p>
+                <p className="cap mt-1.5">Week streak</p>
+              </div>
+            </div>
+            <p className="sec mt-3">{streakLine(stats)}</p>
+          </>
+        )}
+      </Section>
+
+      <Section
         title="Recent lifts"
         aside={
           <Aside to="/progress" label="All lifts">
@@ -203,8 +231,17 @@ function Dashboard() {
         )}
       </Section>
 
-      <Section title="Library">
+      <Section title="Logbook">
         <ul className="rows">
+          <li>
+            <Link to="/history" className="row-tap">
+              <span className="font-medium">Workout history</span>
+              <span className="sec flex flex-none items-center gap-1">
+                Past sessions
+                <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
+              </span>
+            </Link>
+          </li>
           <li>
             <Link to="/exercises" className="row-tap">
               <span className="font-medium">Exercise library</span>
