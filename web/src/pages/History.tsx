@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet } from "../lib/api";
 import { formatWeight, type Unit } from "../lib/units";
-import { groupByExercise, recordLabels, type Workout, type WorkoutSet } from "../workout/types";
+import Page from "../ui/Page";
+import Section from "../ui/Section";
+import { rowGrid, SetIndex, SetMarks, SetText } from "../workout/SetLine";
+import { groupByExercise, type Workout, type WorkoutSet } from "../workout/types";
 
 type HistoryEntry = Workout & {
   exercise_count: number;
@@ -16,15 +19,21 @@ type WorkoutDetail = { workout: Workout; sets: WorkoutSet[] };
 const PAGE_SIZE = 20;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
-function dateLabel(value: string): string {
-  return new Date(value).toLocaleString(undefined, {
-    year: "numeric",
+// "Mon, Oct 19", with the year once the workout is from another one, so last December
+// never reads as this one.
+function dayLabel(iso: string, now: Date = new Date()): string {
+  const day = new Date(iso);
+  return day.toLocaleDateString([], {
+    weekday: "short",
     month: "short",
     day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
+    ...(day.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   });
 }
+
+// The start time tells two workouts on the same day apart.
+const timeLabel = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export default function HistoryPage() {
   const [unit, setUnit] = useState<Unit | null>(null);
@@ -36,6 +45,8 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // bumped by Retry, which asks for the first page again
+  const [attempt, setAttempt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, WorkoutDetail>>({});
   const [loadingDetail, setLoadingDetail] = useState<string | null>(null);
@@ -43,6 +54,8 @@ export default function HistoryPage() {
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError(null);
     Promise.all([
       apiGet<{ weight_unit: Unit }>("/me"),
       apiGet<HistoryPage>(`/workouts/history?limit=${PAGE_SIZE}&offset=0`),
@@ -63,7 +76,7 @@ export default function HistoryPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   async function loadMore() {
     if (loadingMore || !hasMore) return;
@@ -109,111 +122,113 @@ export default function HistoryPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-zinc-950 p-4 text-zinc-100">
-      <header className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-black tracking-tight">Workout history</h1>
-        <Link to="/" className="text-sm text-zinc-400">
-          Home
-        </Link>
-      </header>
-
+    <Page title="History" eyebrow="Your workouts">
       {loading && (
-        <p role="status" className="text-zinc-400">
-          Loading workout history…
+        <p role="status" className="cap mt-6">
+          Loading…
         </p>
       )}
       {error && (
-        <p role="alert" className="mb-3 text-red-400">
-          {error}
+        <p role="alert" className="alert mt-4">
+          {error}{" "}
+          <button
+            type="button"
+            onClick={() => setAttempt((n) => n + 1)}
+            className="link -my-3 py-3"
+          >
+            Retry
+          </button>
         </p>
       )}
 
       {!loading && !error && workouts.length === 0 && (
-        <section className="rounded-2xl bg-zinc-900 p-4">
-          <p className="mb-3 text-zinc-300">No completed workouts yet.</p>
-          <Link to="/workout" className="text-sm font-semibold text-red-400">
+        <p className="sec mt-4">
+          No completed workouts yet.{" "}
+          <Link to="/workout" className="link py-3 text-ink">
             Log a workout
           </Link>
-        </section>
+        </p>
       )}
 
-      {!loading && workouts.length > 0 && (
-        <>
-          <ul aria-label="Completed workouts" className="flex flex-col gap-3">
+      {!loading && !error && unit && workouts.length > 0 && (
+        <Section title="Session" aside="Volume">
+          <ul aria-label="Completed workouts">
             {workouts.map((entry) => {
               const expanded = openId === entry.id;
               const detail = details[entry.id];
               return (
-                <li key={entry.id} className="rounded-2xl bg-zinc-900 p-4">
+                <li key={entry.id} className="border-b border-rule">
                   <button
                     type="button"
                     aria-expanded={expanded}
                     aria-controls={`history-${entry.id}`}
                     onClick={() => void toggleDetail(entry.id)}
-                    className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
+                    className="row-tap flex-col items-stretch gap-0.5 py-2.5"
                   >
-                    <span>
-                      <span className="block font-semibold">{dateLabel(entry.started_at)}</span>
-                      <span className="mt-1 block text-sm text-zinc-400">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="font-medium">
+                        {dayLabel(entry.started_at)}{" "}
+                        <span className="sec num whitespace-nowrap">
+                          {timeLabel(entry.started_at)}
+                        </span>
+                      </span>
+                      <span className="num flex-none text-[15px] leading-5">
+                        {formatWeight(entry.volume_kg, unit)}
+                      </span>
+                    </span>
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="sec">
                         {plural(entry.exercise_count, "exercise")} ·{" "}
                         {plural(entry.set_count, "set")}
                         {entry.record_count > 0 ? ` · ${plural(entry.record_count, "record")}` : ""}
                       </span>
-                      {unit && (
-                        <span className="mt-1 block text-sm text-zinc-400">
-                          Volume: {formatWeight(entry.volume_kg, unit)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 text-sm text-zinc-400">
-                      {expanded ? "Hide" : "View"}
+                      <span className="link flex-none text-sm leading-5 text-ink-2">
+                        {expanded ? "Hide" : "View"}
+                      </span>
                     </span>
                   </button>
 
                   {expanded && (
-                    <div id={`history-${entry.id}`} className="mt-4 border-t border-zinc-800 pt-4">
-                      {loadingDetail === entry.id && <p role="status">Loading sets…</p>}
+                    <div id={`history-${entry.id}`} className="pb-4">
+                      {loadingDetail === entry.id && (
+                        <p role="status" className="cap py-2">
+                          Loading…
+                        </p>
+                      )}
                       {detailError === entry.id && (
-                        <div>
-                          <p role="alert" className="mb-2 text-red-400">
-                            Could not load workout details.
-                          </p>
+                        <p role="alert" className="alert py-2">
+                          Could not load workout details.{" "}
                           <button
                             type="button"
-                            className="text-sm text-red-400 underline"
                             onClick={() => void fetchDetail(entry.id)}
+                            className="link -my-3 py-3"
                           >
                             Retry
                           </button>
-                        </div>
+                        </p>
                       )}
-                      {detail && unit && (
-                        <div className="flex flex-col gap-4">
-                          {groupByExercise(detail.sets).map(({ exercise, sets }) => (
-                            <section key={exercise.id}>
-                              <h2 className="mb-2 font-semibold">{exercise.name}</h2>
-                              <ol className="flex flex-col gap-2 text-sm">
-                                {sets.map((set, index) => (
-                                  <li key={set.id} className="rounded-lg bg-zinc-950 p-3">
-                                    <span className="text-zinc-300">
-                                      {index + 1}. {formatWeight(set.weight_kg, unit)} × {set.reps}{" "}
-                                      reps
-                                      {set.is_warmup ? " · Warmup" : ""}
-                                    </span>
-                                    {set.records.length > 0 && (
-                                      <p className="mt-1 text-amber-400">
-                                        Record: {recordLabels(set.records)}
-                                      </p>
-                                    )}
-                                  </li>
-                                ))}
-                              </ol>
-                            </section>
-                          ))}
-                          {detail.sets.length === 0 && (
-                            <p className="text-sm text-zinc-400">No sets recorded.</p>
-                          )}
-                        </div>
+                      {detail &&
+                        groupByExercise(detail.sets).map(({ exercise, sets }) => (
+                          <section key={exercise.id}>
+                            <h3 className="cap pt-2.5 pb-0.5 text-ink">{exercise.name}</h3>
+                            <ol aria-label={`${exercise.name} sets`}>
+                              {sets.map((set, index) => (
+                                <li
+                                  key={set.id}
+                                  className={`${rowGrid} min-h-10 border-b border-dashed border-rule last:border-b-0`}
+                                >
+                                  <SetIndex n={index + 1} />
+                                  <SetText set={set} unit={unit} />
+                                  <span className="flex items-center gap-2">
+                                    <SetMarks set={set} />
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                          </section>
+                        ))}
+                      {detail && detail.sets.length === 0 && (
+                        <p className="sec py-2">No sets recorded.</p>
                       )}
                     </div>
                   )}
@@ -224,7 +239,7 @@ export default function HistoryPage() {
           {hasMore && (
             <div className="mt-4">
               {paginationError && (
-                <p role="alert" className="mb-2 text-sm text-red-400">
+                <p role="alert" className="alert mb-2">
                   {paginationError}
                 </p>
               )}
@@ -232,14 +247,14 @@ export default function HistoryPage() {
                 type="button"
                 onClick={() => void loadMore()}
                 disabled={loadingMore}
-                className="min-h-11 w-full rounded-full border border-zinc-700 px-5 py-2 font-semibold disabled:opacity-60"
+                className="btn-outline w-full"
               >
                 {loadingMore ? "Loading…" : "Load more"}
               </button>
             </div>
           )}
-        </>
+        </Section>
       )}
-    </main>
+    </Page>
   );
 }

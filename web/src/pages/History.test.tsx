@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthProvider";
@@ -52,6 +52,10 @@ function mockRequests(
   return requests;
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("Workout history", () => {
   it("shows an empty state for users without completed workouts", async () => {
     mockRequests(() => ({ workouts: [], has_more: false }));
@@ -86,11 +90,11 @@ describe("Workout history", () => {
       name: "Completed workouts",
     });
     expect(within(list).getByText(/1 exercise · 2 sets · 1 record/)).toBeInTheDocument();
-    expect(within(list).getByText("Volume: 220.5 lb")).toBeInTheDocument();
+    expect(within(list).getByText("220.5 lb")).toBeInTheDocument();
     fireEvent.click(within(list).getByRole("button", { name: /View/ }));
     expect(await screen.findByText("Barbell Squat")).toBeInTheDocument();
-    expect(screen.getByText(/135 lb × 8 reps/)).toBeInTheDocument();
-    expect(screen.getByText(/Record: heaviest weight/)).toBeInTheDocument();
+    expect(screen.getByText("135 lb × 8")).toBeInTheDocument();
+    expect(screen.getByText(/PR/)).toHaveTextContent("PR: heaviest weight");
     expect(requests).toContain(`/api/workouts/${first.id}`);
     fireEvent.click(within(list).getByRole("button", { name: /Hide/ }));
     expect(screen.queryByText("Barbell Squat")).not.toBeInTheDocument();
@@ -165,11 +169,12 @@ describe("Workout history", () => {
     fireEvent.click(within(list).getByRole("button", { name: /View/ }));
     expect(await screen.findByText("Barbell Squat")).toBeInTheDocument();
     expect(screen.getByText("Barbell Bench Press")).toBeInTheDocument();
-    expect(screen.getByText(/20 kg × 10 reps · Warmup/)).toBeInTheDocument();
-    expect(screen.getByText(/100 kg × 3 reps/)).toBeInTheDocument();
-    expect(screen.getByText(/60 kg × 5 reps/)).toBeInTheDocument();
-    expect(screen.getByText("Volume: 100 kg")).toBeInTheDocument();
-    expect(screen.getByText(/Record: heaviest weight/)).toBeInTheDocument();
+    expect(screen.getByText("20 kg × 10")).toBeInTheDocument();
+    expect(screen.getByText("warmup")).toBeInTheDocument();
+    expect(screen.getByText("100 kg × 3")).toBeInTheDocument();
+    expect(screen.getByText("60 kg × 5")).toBeInTheDocument();
+    expect(screen.getByText("100 kg")).toBeInTheDocument();
+    expect(screen.getByText(/PR/)).toHaveTextContent("PR: heaviest weight");
   });
 
   it("shows a load error instead of an empty history when the API fails", async () => {
@@ -316,5 +321,66 @@ describe("Workout history", () => {
     expect(buttons[0]).toHaveTextContent(firstTime);
     expect(buttons[1]).toHaveTextContent(secondTime);
     expect(firstTime).not.toBe(secondTime);
+  });
+
+  it("sits in the app shell under the History title", async () => {
+    mockRequests(() => ({ workouts: [first], has_more: false }));
+    renderHistory();
+    expect(await screen.findByRole("heading", { level: 1, name: "History" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+  });
+
+  it("retries the first page after a failed load", async () => {
+    let attempts = 0;
+    mockRequests(() => {
+      attempts++;
+      if (attempts === 1) throw new Error("network failure");
+      return { workouts: [first], has_more: false };
+    });
+    renderHistory();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load workout history.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("list", { name: "Completed workouts" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(attempts).toBe(2);
+  });
+
+  it("shows a logged weight exactly and a bodyweight set as it was logged", async () => {
+    const set = {
+      id: "set-1",
+      exercise_id: "Barbell_Squat",
+      exercise_name: "Barbell Squat",
+      weight_kg: 78.199,
+      reps: 5,
+      rpe: null,
+      is_warmup: false,
+      e1rm_kg: 91.232,
+      performed_at: "2026-10-19T10:05:00Z",
+      records: [],
+    };
+    mockRequests(
+      () => ({ workouts: [first], has_more: false }),
+      () => ({
+        workout: first,
+        sets: [
+          set,
+          {
+            ...set,
+            id: "set-2",
+            exercise_id: "Pullups",
+            exercise_name: "Pullups",
+            weight_kg: 0,
+            reps: 10,
+            e1rm_kg: 0,
+          },
+        ],
+      }),
+    );
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    fireEvent.click(within(list).getByRole("button", { name: /View/ }));
+    // 78.199 kg is 172.4 lb; rounding it like a bar would say 172.5
+    expect(await screen.findByText("172.4 lb × 5")).toBeInTheDocument();
+    expect(screen.getByText("0 lb × 10")).toBeInTheDocument();
   });
 });
