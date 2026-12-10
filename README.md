@@ -115,6 +115,24 @@ Production is three free services: the database and sign in on Supabase, the API
 3. `https://<vercel app>/api/health` should answer the same JSON as the Render URL. If it answers the app's HTML, the rewrite is missing or sits below the catch all. A 502 that says `DNS_HOSTNAME_NOT_FOUND` means `web/vercel.json` still has the placeholder host.
 4. Back in Supabase, Authentication, URL Configuration: set Site URL to the Vercel URL and add `https://<vercel app>/**` to Redirect URLs.
 
+### Demo data
+
+Sign up in the app as the presenter first, then from a laptop:
+
+```bash
+DATABASE_URL='<session pooler string>' SUPABASE_URL='https://<ref>.supabase.co' npm run seed:demo -- you@example.com --squad
+```
+
+This gives the account six weeks of history if it has none, adds four made up squad mates with histories of their own, puts everyone in a squad named CS 537, and prints its join code. Run it again any time, for example the morning of the demo: history the account already has is kept, the mates are rebuilt so their last sessions are fresh, and the squad and its code stay the same. `--squad="Another name"` picks the squad's name, and `--force` replaces the account's own workouts.
+
+Do not leave that squad as the presenter while the mates are in it: it would pass to one of them, and the next run would make a second squad with a new code.
+
+When the demo is over, delete the four mates. The presenter's history, the squad, and everyone who joined it stay.
+
+```bash
+DATABASE_URL='<session pooler string>' SUPABASE_URL='https://<ref>.supabase.co' npm run seed:demo -- --remove-mates
+```
+
 ### Living with the free plans
 
 - The API sleeps after fifteen minutes without traffic and takes about a minute to wake. The web app asks again while that happens and shows a "Waking the server" notice. A few minutes before a demo, open `https://<vercel app>/api/health` and wait for the JSON. Opening the home page signed out may not call the API at all.
