@@ -232,6 +232,40 @@ describe("This week on Home", () => {
     expect(asked[0]).toMatch(/^\/api\/me\/stats\?tz=[A-Za-z][A-Za-z0-9_%.-]*$/);
   });
 
+  // An old device setup can report a zone name the API refuses, such as "EST5EDT". Retry
+  // would send the same name again, so Home asks once more without one instead.
+  it("asks again without a zone when the API refuses the one the device reports", async () => {
+    let asked = 0;
+    const api = mockApi({
+      ...base,
+      "GET /me/stats": () => (++asked === 1 ? new Response("bad", { status: 400 }) : stats),
+    });
+    renderAt("/", true);
+    const week = await screen.findByRole("region", { name: "This week" });
+    await waitFor(() => expect(week).toHaveTextContent("Mon 7 to Sun 13"));
+    expect(figure(week, "Sessions")).toHaveTextContent(/^2$/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    const urls = api.fetchMock.mock.calls
+      .map(([url]) => url)
+      .filter((url) => url.startsWith("/api/me/stats"));
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toMatch(/^\/api\/me\/stats\?tz=/);
+    expect(urls[1]).toBe("/api/me/stats");
+  });
+
+  it("gives up after that one extra try and says so under the shared alert", async () => {
+    const api = mockApi({
+      ...base,
+      "GET /me/stats": () => new Response("bad", { status: 400 }),
+    });
+    renderAt("/", true);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load everything.");
+    expect(await screen.findByRole("list", { name: "Recent lifts" })).toBeInTheDocument();
+    expect(api.calls.filter((c) => c === "GET /me/stats")).toHaveLength(2);
+    const week = screen.getByRole("region", { name: "This week" });
+    expect(within(week).queryByText("Week streak")).toBeNull();
+  });
+
   it("says how to keep a streak going when this week has no session yet", async () => {
     mockApi({
       ...base,

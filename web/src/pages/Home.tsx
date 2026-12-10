@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ArrowUp, ChevronRight } from "lucide-react";
-import { apiGet, apiPost } from "../lib/api";
+import { ApiError, apiGet, apiPost } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import type { ExerciseHistory } from "../progress/types";
 import { plural, relativeDay, type SquadSummary } from "../squads/types";
@@ -61,7 +61,17 @@ function Dashboard() {
     apiGet<CurrentWorkout>("/workouts/current")
       .then((data) => active && setCurrent(data))
       .catch(fail);
-    apiGet<WeekStats>(statsPath(browserZone()))
+    // An old device setup can report a zone name the API refuses ("EST5EDT"), and Retry would
+    // only send it again. So a 400 is asked once more without a zone, and the API cuts the
+    // week in the zone it already has for this lifter.
+    const zone = browserZone();
+    apiGet<WeekStats>(statsPath(zone))
+      .catch((err: unknown) => {
+        if (zone && err instanceof ApiError && err.status === 400) {
+          return apiGet<WeekStats>(statsPath(undefined));
+        }
+        throw err;
+      })
       .then((data) => active && setStats(data))
       .catch(fail);
     apiGet<{ exercises: ExerciseHistory[] }>("/progress")
