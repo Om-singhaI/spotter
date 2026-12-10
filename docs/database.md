@@ -130,44 +130,38 @@ returning kind;
 
 ### Leaderboard
 
-members is the roster with names, which is why squad mates may read each other's profiles. Consistency is the count of finished workouts started in the last N weeks, a rolling window so every member is measured the same way (streaks, unlike this, cut weeks at local midnight using profiles.timezone). Improvement has one definition everywhere: recent_best is the member's best e1rm_kg over all of their non warmup sets performed in the last 30 days, earlier_best is their best over all of their non warmup sets performed before that, and the percent change is null when either side is missing, so a new member shows a count and no improvement rather than a made up number. Nothing here reveals a weight: sessions is a count and improvement is a percent, so this query cannot rank by absolute weight and by product rule never will. The default order is sessions, then improvement; the API reorders for the improvement tab.
+members is the roster with names, which is why squad mates may read each other's profiles, and it is empty unless the caller ($2) is in the squad, which is how the API answers 404 to everyone else. since is local midnight 27 days before the member's today in profiles.timezone, so the window is 28 calendar days on the member's own clock, never now() minus 28 days. Consistency is sessions: the member's finished workouts that have at least one set, each dated by its first set (the earliest performed_at), never by the Start or Finish tap, and counted when that first set falls in the window. A warmup counts as a set, an open workout is not a session until it is finished, and a finished workout with no sets is not one at all. Streaks count the same sessions, so the two can never disagree about whether someone showed up. Self improvement is records: the sets in the same window that earned a personal record of any kind, counted per set, so one set that beat three kinds is one record; it is the figure the roster shows for 7 days, and a record counts from the moment its set is saved, whether or not the workout is finished. last_session_at is the latest set of any finished workout, whatever the window, and only breaks ties. The statement never reads weight_kg, reps or e1rm_kg, so it cannot rank by absolute weight, by product rule never will, and has nothing for share_numbers to hide. Rows come back in roster order. The API ranks them in rankLeaderboard (api/src/squads/leaderboard.ts), where the unit tests can reach the rule: most sessions, then most records, then the most recent session with never trained last, then the longest standing member.
 
 ```sql
--- prepare leaderboard(uuid, int)
--- $1 squad_id, $2 how many weeks the consistency window covers
+-- prepare leaderboard(uuid, uuid)
+-- $1 squad_id, $2 the member who is asking
 with members as (
-  select m.user_id, p.display_name
+  select m.user_id, m.joined_at, p.display_name,
+         (((now() at time zone p.timezone)::date - 27)::timestamp at time zone p.timezone) as since
   from public.squad_members m
   join public.profiles p on p.id = m.user_id
   where m.squad_id = $1
-),
-session_counts as (
-  select w.user_id, count(*) as sessions
-  from public.workouts w
-  join members m on m.user_id = w.user_id
-  where w.finished_at is not null
-    and w.started_at >= now() - make_interval(weeks => $2)
-  group by w.user_id
-),
-best as (
-  select s.user_id,
-    max(s.e1rm_kg) filter (where s.performed_at >= now() - interval '30 days') as recent_best,
-    max(s.e1rm_kg) filter (where s.performed_at <  now() - interval '30 days') as earlier_best
-  from public.workout_sets s
-  join members m on m.user_id = s.user_id
-  where not s.is_warmup
-  group by s.user_id
+    and exists (select 1 from public.squad_members me
+                where me.squad_id = $1 and me.user_id = $2)
 )
-select m.user_id, m.display_name,
-  coalesce(c.sessions, 0) as sessions,
-  case
-    when b.recent_best is null or b.earlier_best is null or b.earlier_best = 0 then null
-    else round((b.recent_best - b.earlier_best) * 100 / b.earlier_best, 1)
-  end as improvement_pct
+select m.user_id, m.display_name, m.joined_at,
+       (m.user_id = $2) as is_me,
+       (select count(*)::int
+          from (select min(s.performed_at) as lifted_at
+                  from public.workouts w
+                  join public.workout_sets s on s.workout_id = w.id
+                  where w.user_id = m.user_id and w.finished_at is not null
+                  group by w.id) x
+          where x.lifted_at >= m.since) as sessions,
+       (select count(distinct r.set_id)::int
+          from public.personal_records r
+          where r.user_id = m.user_id and r.achieved_at >= m.since) as records,
+       (select max(s.performed_at)
+          from public.workout_sets s
+          join public.workouts w on w.id = s.workout_id
+          where s.user_id = m.user_id and w.finished_at is not null) as last_session_at
 from members m
-left join session_counts c on c.user_id = m.user_id
-left join best b on b.user_id = m.user_id
-order by sessions desc, improvement_pct desc nulls last, m.display_name;
+order by m.joined_at, m.user_id;
 ```
 
 ## Diagram
