@@ -125,6 +125,8 @@ DATABASE_URL='<session pooler string>' SUPABASE_URL='https://<ref>.supabase.co' 
 
 This gives the account six weeks of history if it has none, adds four made up squad mates with histories of their own, puts everyone in a squad named CS 537, and prints its join code. Run it again any time, for example the morning of the demo: history the account already has is kept, the mates are rebuilt so their last sessions are fresh, and the squad and its code stay the same. `--squad="Another name"` picks the squad's name, and `--force` replaces the account's own workouts.
 
+Do not leave that squad as the presenter while the mates are in it: it would pass to one of them, and the next run would make a second squad with a new code.
+
 When the demo is over, delete the four mates. The presenter's history, the squad, and everyone who joined it stay.
 
 ```bash
