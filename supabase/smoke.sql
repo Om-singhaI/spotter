@@ -201,3 +201,80 @@ end $$;
 
 reset role;
 rollback;
+
+-- =============================================================================
+-- Units and the plate line: the two statements the API runs for them, on the same
+-- people. Rolled back, so the rows stay as the first transaction left them.
+-- =============================================================================
+
+begin;
+
+-- what a unit switch must leave alone: every stored set, every record, Ben's profile
+select set_config('smoke.sets', (select md5(string_agg(s::text, ',' order by s.id)) from public.workout_sets s), true);
+select set_config('smoke.records', (select count(*)::text from public.personal_records), true);
+select set_config('smoke.ben', (select md5(p::text) from public.profiles p where p.id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), true);
+
+-- Unit switch: Ana changes to kilograms, the way PATCH /me saves it. Expected: her profile
+-- says kg and nothing else is different, since weights stay stored in kilograms.
+update public.profiles
+set weight_unit = 'kg'
+where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+returning id, display_name, weight_unit, share_numbers;
+do $$ begin
+  if (select weight_unit from public.profiles where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') <> 'kg' then
+    raise exception 'unit switch: Ana is not in kg';
+  end if;
+  if (select md5(p::text) from public.profiles p where p.id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+     is distinct from current_setting('smoke.ben') then
+    raise exception 'unit switch: Ben''s profile changed with Ana''s';
+  end if;
+  if (select md5(string_agg(s::text, ',' order by s.id)) from public.workout_sets s) is distinct from current_setting('smoke.sets')
+     or (select count(*)::text from public.personal_records) is distinct from current_setting('smoke.records') then
+    raise exception 'unit switch: a stored set or record changed';
+  end if;
+end $$;
+
+-- Set rows: every set the API returns names its exercise's equipment, which is what gives a
+-- barbell lift its plate line, and a set stays one row however many records it earned. A
+-- database without the library seed has no equipment on the two library rows, so they get
+-- the library's value first. Expected: Ana's first workout is four barbell sets with 0, 3, 1
+-- and 3 records; Ben's has barbell on the bench and nothing on his own Band Row; Ben gets no
+-- rows for Ana's workout.
+update public.exercises set equipment = 'barbell'
+where id in ('Barbell_Bench_Press_-_Medium_Grip', 'Barbell_Squat') and equipment is null;
+-- $1 workout_id, $2 the user who is asking
+prepare set_rows(uuid, uuid) as
+select s.id, s.exercise_id, e.name as exercise_name, e.equipment as exercise_equipment,
+       s.weight_kg::float8 as weight_kg,
+       s.reps, s.rpe::float8 as rpe, s.is_warmup, s.e1rm_kg::float8 as e1rm_kg, s.performed_at,
+       coalesce(array_agg(r.kind order by r.kind) filter (where r.kind is not null), '{}') as records
+from public.workout_sets s
+join public.exercises e on e.id = s.exercise_id
+left join public.personal_records r on r.set_id = s.id
+where s.workout_id = $1 and s.user_id = $2
+group by s.id, e.name, e.equipment
+order by s.performed_at, s.id;
+create temp table ana_sets as
+  execute set_rows('a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+create temp table ben_sets as
+  execute set_rows('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+create temp table ben_asks_for_ana as
+  execute set_rows('a1a1a1a1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+select exercise_name, exercise_equipment, weight_kg, reps, records from ana_sets;
+select exercise_name, exercise_equipment, weight_kg, reps, records from ben_sets;
+do $$ declare got text; begin
+  select string_agg(coalesce(exercise_equipment, 'none') || ':' || cardinality(records), ' ' order by performed_at, id)
+    into got from ana_sets;
+  if got is distinct from 'barbell:0 barbell:3 barbell:1 barbell:3' then
+    raise exception 'set rows: expected barbell:0 barbell:3 barbell:1 barbell:3 for Ana, got %', coalesce(got, 'nothing');
+  end if;
+  select string_agg(exercise_name || ':' || coalesce(exercise_equipment, 'none'), ', ' order by performed_at, id)
+    into got from ben_sets;
+  if got is distinct from 'Barbell Bench Press - Medium Grip:barbell, Band Row:none' then
+    raise exception 'set rows: expected barbell on the bench and none on Band Row for Ben, got %', coalesce(got, 'nothing');
+  end if;
+  if (select count(*) from ben_asks_for_ana) <> 0 then
+    raise exception 'set rows: Ben can read Ana''s workout';
+  end if;
+end $$;
+rollback;
