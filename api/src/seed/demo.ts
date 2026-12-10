@@ -22,12 +22,19 @@ const mateIds = mates.map((m) => m.id);
 
 if (args.length === 1 && args[0] === "--remove-mates") {
   // the cascade from auth.users takes their profiles, workouts, records and memberships
-  const gone = await sql`
-    delete from auth.users
-    where id = any(${mateIds}) and email = any(${mates.map((m) => m.email)})
-    returning id
-  `;
-  console.log(`removed ${gone.length} squad mates`);
+  try {
+    const gone = await sql`
+      delete from auth.users
+      where id = any(${mateIds}) and email = any(${mates.map((m) => m.email)})
+      returning id
+    `;
+    console.log(`removed ${gone.length} squad mates`);
+  } catch (err) {
+    console.error(
+      `could not remove the squad mates, so nothing was changed: ${(err as Error).message}`,
+    );
+    process.exit(1);
+  }
   await sql.end();
   process.exit(0);
 }
