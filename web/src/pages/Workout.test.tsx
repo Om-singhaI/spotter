@@ -138,6 +138,40 @@ describe("WorkoutPage", () => {
     expect(within(today).getByText(/140 lb × 9/)).toBeInTheDocument();
   });
 
+  it("nudges the weight by two and a half for a kilogram lifter and logs what the stepper shows", async () => {
+    const logged: unknown[] = [];
+    mockApi({
+      "GET /me": () => ({ ...me, weight_unit: "kg" }),
+      "GET /workouts/current": () => ({ workout: WORKOUT, sets: [] }),
+      "GET /exercises": () => ({ exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }] }),
+      "GET /exercises/Barbell_Squat/ghost": () => ({ sets: [squatSet("g1", 60, 8)] }),
+      "POST /workouts/11111111-1111-4111-8111-111111111111/sets": (body) => {
+        logged.push(body);
+        return { set: squatSet("s9", 62.5, 9) };
+      },
+    });
+    renderWorkout();
+    fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Barbell Squat" }));
+    const weight = (await screen.findByLabelText("Weight (kg)")) as HTMLInputElement;
+    const reps = screen.getByLabelText("Reps") as HTMLInputElement;
+    await waitFor(() => expect(weight.value).toBe("60"));
+    expect(screen.queryByRole("button", { name: "Plus 5 lb" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Plus 2.5 kg" }));
+    expect(weight.value).toBe("62.5");
+    fireEvent.click(screen.getByRole("button", { name: "Plus 1 rep" }));
+    expect(reps.value).toBe("9");
+    fireEvent.click(screen.getByRole("button", { name: "Log set" }));
+    await waitFor(() => expect(logged).toHaveLength(1));
+    expect(logged[0]).toEqual({
+      exercise_id: "Barbell_Squat",
+      weight: 62.5,
+      unit: "kg",
+      reps: 9,
+      is_warmup: false,
+    });
+  });
+
   it("says it is the first time when there is no earlier session", async () => {
     mockApi({
       "GET /me": () => me,
@@ -326,6 +360,29 @@ describe("WorkoutPage", () => {
     renderWorkout();
     fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
     expect(await screen.findByText("Nothing matches that.")).toBeInTheDocument();
+    // the API refuses a longer search, so the box does not take one
+    expect(screen.getByLabelText("Search the library")).toHaveAttribute("maxlength", "60");
+  });
+
+  it("keeps saying the settings failed after Start a workout, and Retry loads them", async () => {
+    let asked = 0;
+    mockApi({
+      "GET /me": () => {
+        if (asked++ === 0) throw new Error("down");
+        return me;
+      },
+      "GET /workouts/current": () => ({ workout: null, sets: [] }),
+      "POST /workouts": () => ({ workout: WORKOUT, sets: [] }),
+    });
+    renderWorkout();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your settings.");
+    fireEvent.click(screen.getByRole("button", { name: "Start a workout" }));
+    await screen.findByText(/^Started /);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load your settings.");
+    expect(screen.queryByText("Loading your settings…")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Add exercise" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("celebrates a record, badges the set, and reloads the best line", async () => {

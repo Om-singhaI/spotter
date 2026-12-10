@@ -13,11 +13,16 @@ import type { ProgressPoint } from "./types";
 
 type Props = { points: ProgressPoint[]; unit: Unit };
 
+// Paper palette from index.css; chart props take raw values, not classes.
+const tick = { fill: "#6f685d", fontSize: 11, fontFamily: "IBM Plex Mono" };
+
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 
 // Best estimated one rep max and top set per session, in the user's unit. The table
 // under the chart is the text alternative, so the SVG itself is presented as an image.
+// The lines are drawn at once, with no sweep: a log shows what happened, and an animated
+// line can stall half drawn when the tab is in the background.
 export default function ProgressChart({ points, unit }: Props) {
   // Keyed by the session's own start time. Keyed by the printed date, two sessions on one
   // day shared a label and the tooltip showed the first one's numbers for both.
@@ -38,17 +43,19 @@ export default function ProgressChart({ points, unit }: Props) {
           margin={{ top: 8, right: 8, bottom: 4, left: -16 }}
           accessibilityLayer={false}
         >
-          <CartesianGrid stroke="#27272a" vertical={false} />
+          <CartesianGrid stroke="#d9d1c4" vertical={false} />
           <XAxis
             dataKey="at"
             tickFormatter={shortDate}
-            tick={{ fill: "#a1a1aa", fontSize: 11 }}
+            tick={tick}
             tickLine={false}
             axisLine={false}
+            interval="preserveStartEnd"
+            minTickGap={24}
           />
           {/* whole numbers only: two nearly level lines would otherwise print 236.99775 */}
           <YAxis
-            tick={{ fill: "#a1a1aa", fontSize: 11 }}
+            tick={tick}
             tickLine={false}
             axisLine={false}
             domain={["auto", "auto"]}
@@ -56,32 +63,39 @@ export default function ProgressChart({ points, unit }: Props) {
           />
           <Tooltip
             contentStyle={{
-              background: "#18181b",
-              border: "1px solid #3f3f46",
-              borderRadius: 12,
+              background: "#f7f3ec",
+              border: "1px solid #1b1916",
+              borderRadius: 6,
               fontSize: 12,
+              color: "#1b1916",
             }}
-            labelStyle={{ color: "#a1a1aa" }}
+            labelStyle={{ color: "#4f4a43" }}
             labelFormatter={(at) => shortDate(String(at))}
             formatter={(value) => `${value} ${unit}`}
           />
-          <Legend iconType="plainline" wrapperStyle={{ fontSize: 12, color: "#a1a1aa" }} />
+          <Legend
+            iconType="plainline"
+            wrapperStyle={{ fontSize: 12, color: "#4f4a43" }}
+            labelStyle={{ color: "#4f4a43" }}
+          />
           <Line
             name="Est. 1RM"
             type="monotone"
             dataKey="estimate"
-            stroke="#ef4444"
-            strokeWidth={2.5}
-            dot={{ r: 3 }}
+            stroke="#1b1916"
+            strokeWidth={2.25}
+            dot={{ r: 3, fill: "#f7f3ec", stroke: "#1b1916", strokeWidth: 1.5 }}
+            isAnimationActive={false}
           />
           <Line
             name="Top set"
             type="monotone"
             dataKey="top"
-            stroke="#a1a1aa"
+            stroke="#6f685d"
             strokeWidth={1.5}
             dot={false}
             strokeDasharray="4 3"
+            isAnimationActive={false}
           />
         </LineChart>
       </ResponsiveContainer>

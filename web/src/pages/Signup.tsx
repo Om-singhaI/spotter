@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
-import AuthForm, { inputClass } from "../auth/AuthForm";
+import AuthForm, { AuthScreen, inlineLinkClass, inputClass } from "../auth/AuthForm";
 import { useAuth } from "../auth/AuthProvider";
 
 export default function Signup() {
@@ -42,23 +42,22 @@ export default function Signup() {
       setCheckEmail(true);
       return;
     }
-    navigate("/account", { replace: true });
+    navigate("/", { replace: true });
   }
 
-  if (session) return <Navigate to="/account" replace />;
+  if (session) return <Navigate to="/" replace />;
 
   if (checkEmail) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-3 bg-zinc-950 p-6 text-zinc-100">
-        <h1 className="text-3xl font-black">Check your email</h1>
-        <p className="text-zinc-400">
+      <AuthScreen title="Check your email">
+        <p className="sec mt-3">
           We sent a confirmation link to {email}. Open it, then{" "}
-          <Link to="/login" className="underline">
+          <Link to="/login" className={inlineLinkClass}>
             log in
           </Link>
           .
         </p>
-      </main>
+      </AuthScreen>
     );
   }
 
@@ -71,13 +70,13 @@ export default function Signup() {
       footer={
         <>
           Already have one?{" "}
-          <Link to="/login" className="underline">
+          <Link to="/login" className={inlineLinkClass}>
             Log in
           </Link>
         </>
       }
     >
-      <label className="text-sm text-zinc-400">
+      <label className="cap block">
         What should we call you?
         <input
           value={displayName}
@@ -88,7 +87,7 @@ export default function Signup() {
           className={inputClass}
         />
       </label>
-      <label className="text-sm text-zinc-400">
+      <label className="cap block">
         Email
         <input
           type="email"
@@ -99,7 +98,7 @@ export default function Signup() {
           className={inputClass}
         />
       </label>
-      <label className="text-sm text-zinc-400">
+      <label className="cap block">
         Password
         <input
           type="password"

@@ -30,6 +30,13 @@ export type SquadDetail = { squad: SquadHeader; members: SquadMember[] };
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// The letter for a member's square: the first character of the name, whatever the script.
+export const initial = (name: string) => Array.from(name.trim())[0] ?? "?";
+
+// "Oct 12": the local month and day, for a line like "Joined Oct 12".
+export const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
 const DAY = 24 * 60 * 60 * 1000;
 
 // "today", "yesterday", "3 days ago", "2 weeks ago": counted in local calendar days, so a
