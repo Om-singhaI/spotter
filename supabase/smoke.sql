@@ -161,6 +161,100 @@ end $$;
 commit;
 
 -- =============================================================================
+-- Streaks: the zone save and session_days, run on a lifter who exists only
+-- inside this transaction, so none of it is kept. Cy starts in New York and the
+-- save moves him to Chicago, where Sunday 6 December 2026 ends at 06:00 UTC on
+-- the 7th. One workout was started on the Saturday and has a set a second
+-- before that midnight and one on the stroke, the next starts on the stroke and
+-- a third is that Monday evening. Expected: one session on the 6th, dated by
+-- its first set, and two on the 7th. His finished workout with no sets, his
+-- open workout and everything Ana and Ben lifted add nothing. A zone Postgres
+-- does not know is refused and Chicago stays. Someone with no profile gets New
+-- York and no days.
+-- =============================================================================
+
+begin;
+insert into auth.users (id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+insert into public.profiles (id, display_name) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Cy');
+-- the statement the API saves the browser's zone with
+insert into public.profiles as p (id, display_name, timezone)
+values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Cy', 'America/Chicago')
+on conflict (id) do update set timezone = excluded.timezone
+where p.timezone <> excluded.timezone;
+-- the API reads 22023, invalid_parameter_value, as: keep the zone already stored
+do $$ begin
+  insert into public.profiles as p (id, display_name, timezone)
+  values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Cy', 'Mars/Olympus_Mons')
+  on conflict (id) do update set timezone = excluded.timezone
+  where p.timezone <> excluded.timezone;
+  raise exception 'streaks: a zone Postgres does not know was stored';
+exception
+  when invalid_parameter_value then
+    null;
+end $$;
+insert into public.workouts (id, user_id, started_at, finished_at) values
+  ('c1c1c1c1-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-05 18:00+00', '2026-12-07 06:00+00'),
+  ('c2c2c2c2-0000-4000-8000-000000000002', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-07 06:00+00', '2026-12-07 07:00+00'),
+  ('c3c3c3c3-0000-4000-8000-000000000003', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-08 01:00+00', '2026-12-08 02:00+00'),
+  ('c4c4c4c4-0000-4000-8000-000000000004', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-08 20:00+00', '2026-12-08 21:00+00'),
+  ('c5c5c5c5-0000-4000-8000-000000000005', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2026-12-09 20:00+00', null);
+insert into public.workout_sets (workout_id, user_id, exercise_id, weight_kg, reps, performed_at) values
+  ('c1c1c1c1-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-07 05:59:59+00'),
+  ('c1c1c1c1-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-07 06:00:00+00'),
+  ('c2c2c2c2-0000-4000-8000-000000000002', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-07 06:00:00+00'),
+  ('c3c3c3c3-0000-4000-8000-000000000003', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-08 01:05:00+00'),
+  ('c5c5c5c5-0000-4000-8000-000000000005', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Barbell_Squat', 100, 5, '2026-12-09 20:05:00+00');
+-- word for word the text in docs/database.md and in the API; a unit test holds the three together
+prepare session_days(uuid) as
+with zone as (
+  select coalesce(
+    (select p.timezone from public.profiles p where p.id = $1),
+    'America/New_York'
+  ) as tz
+),
+sessions as (
+  select w.id, min(s.performed_at) as lifted_at
+  from public.workouts w
+  join public.workout_sets s on s.workout_id = w.id
+  where w.user_id = $1
+    and w.finished_at is not null
+  group by w.id
+),
+days as (
+  select (x.lifted_at at time zone z.tz)::date as day, count(*)::int as sessions
+  from sessions x
+  cross join zone z
+  group by 1
+)
+select z.tz as timezone,
+       to_char(now() at time zone z.tz, 'YYYY-MM-DD') as today,
+       coalesce(
+         (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'sessions', d.sessions)
+                          order by d.day desc)
+          from days d),
+         '[]'::json
+       ) as days
+from zone z;
+create temp table streak_days as
+  execute session_days('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+create temp table streak_days_nobody as
+  execute session_days('99999999-9999-4999-8999-999999999999');
+select * from streak_days;
+do $$ declare cy record; nobody record; begin
+  select * into strict cy from streak_days;
+  select * into strict nobody from streak_days_nobody;
+  if cy.timezone is distinct from 'America/Chicago'
+     or cy.today is distinct from to_char(now() at time zone 'America/Chicago', 'YYYY-MM-DD')
+     or cy.days::jsonb is distinct from '[{"day": "2026-12-07", "sessions": 2}, {"day": "2026-12-06", "sessions": 1}]' then
+    raise exception 'streaks: expected Chicago with two sessions on the 7th and one on the 6th, got %', cy;
+  end if;
+  if nobody.timezone is distinct from 'America/New_York' or nobody.days::jsonb is distinct from '[]' then
+    raise exception 'streaks: someone with no profile should get New York and no days, got %', nobody;
+  end if;
+end $$;
+rollback;
+
+-- =============================================================================
 -- Row level security: the same data seen through a user JWT and through anon.
 -- The Express API connects as postgres, which owns the tables and bypasses RLS,
 -- so this is the only place the policies get exercised until the web app talks
@@ -213,4 +307,81 @@ exception
 end $$;
 
 reset role;
+rollback;
+
+-- =============================================================================
+-- Units and the plate line: the two statements the API runs for them, on the same
+-- people. Rolled back, so the rows stay as the first transaction left them.
+-- =============================================================================
+
+begin;
+
+-- what a unit switch must leave alone: every stored set, every record, Ben's profile
+select set_config('smoke.sets', (select md5(string_agg(s::text, ',' order by s.id)) from public.workout_sets s), true);
+select set_config('smoke.records', (select count(*)::text from public.personal_records), true);
+select set_config('smoke.ben', (select md5(p::text) from public.profiles p where p.id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), true);
+
+-- Unit switch: Ana changes to kilograms, the way PATCH /me saves it. Expected: her profile
+-- says kg and nothing else is different, since weights stay stored in kilograms.
+update public.profiles
+set weight_unit = 'kg'
+where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+returning id, display_name, weight_unit, share_numbers;
+do $$ begin
+  if (select weight_unit from public.profiles where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') <> 'kg' then
+    raise exception 'unit switch: Ana is not in kg';
+  end if;
+  if (select md5(p::text) from public.profiles p where p.id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+     is distinct from current_setting('smoke.ben') then
+    raise exception 'unit switch: Ben''s profile changed with Ana''s';
+  end if;
+  if (select md5(string_agg(s::text, ',' order by s.id)) from public.workout_sets s) is distinct from current_setting('smoke.sets')
+     or (select count(*)::text from public.personal_records) is distinct from current_setting('smoke.records') then
+    raise exception 'unit switch: a stored set or record changed';
+  end if;
+end $$;
+
+-- Set rows: every set the API returns names its exercise's equipment, which is what gives a
+-- barbell lift its plate line, and a set stays one row however many records it earned. A
+-- database without the library seed has no equipment on the two library rows, so they get
+-- the library's value first. Expected: Ana's first workout is four barbell sets with 0, 3, 1
+-- and 3 records; Ben's has barbell on the bench and nothing on his own Band Row; Ben gets no
+-- rows for Ana's workout.
+update public.exercises set equipment = 'barbell'
+where id in ('Barbell_Bench_Press_-_Medium_Grip', 'Barbell_Squat') and equipment is null;
+-- $1 workout_id, $2 the user who is asking
+prepare set_rows(uuid, uuid) as
+select s.id, s.exercise_id, e.name as exercise_name, e.equipment as exercise_equipment,
+       s.weight_kg::float8 as weight_kg,
+       s.reps, s.rpe::float8 as rpe, s.is_warmup, s.e1rm_kg::float8 as e1rm_kg, s.performed_at,
+       coalesce(array_agg(r.kind order by r.kind) filter (where r.kind is not null), '{}') as records
+from public.workout_sets s
+join public.exercises e on e.id = s.exercise_id
+left join public.personal_records r on r.set_id = s.id
+where s.workout_id = $1 and s.user_id = $2
+group by s.id, e.name, e.equipment
+order by s.performed_at, s.id;
+create temp table ana_sets as
+  execute set_rows('a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+create temp table ben_sets as
+  execute set_rows('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+create temp table ben_asks_for_ana as
+  execute set_rows('a1a1a1a1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+select exercise_name, exercise_equipment, weight_kg, reps, records from ana_sets;
+select exercise_name, exercise_equipment, weight_kg, reps, records from ben_sets;
+do $$ declare got text; begin
+  select string_agg(coalesce(exercise_equipment, 'none') || ':' || cardinality(records), ' ' order by performed_at, id)
+    into got from ana_sets;
+  if got is distinct from 'barbell:0 barbell:3 barbell:1 barbell:3' then
+    raise exception 'set rows: expected barbell:0 barbell:3 barbell:1 barbell:3 for Ana, got %', coalesce(got, 'nothing');
+  end if;
+  select string_agg(exercise_name || ':' || coalesce(exercise_equipment, 'none'), ', ' order by performed_at, id)
+    into got from ben_sets;
+  if got is distinct from 'Barbell Bench Press - Medium Grip:barbell, Band Row:none' then
+    raise exception 'set rows: expected barbell on the bench and none on Band Row for Ben, got %', coalesce(got, 'nothing');
+  end if;
+  if (select count(*) from ben_asks_for_ana) <> 0 then
+    raise exception 'set rows: Ben can read Ana''s workout';
+  end if;
+end $$;
 rollback;

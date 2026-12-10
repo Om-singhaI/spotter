@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link } from "react-router-dom";
 import { ArrowUp, Check } from "lucide-react";
 import { apiDelete, apiGet, apiPost } from "../lib/api";
+import { defaultPlateSettings } from "../lib/plateSettings";
 import { formatLifted, formatWeight, liftedFromKg, type Unit } from "../lib/units";
 import Page from "../ui/Page";
 import Stepper from "../ui/Stepper";
-import { recordLabels, type Best, type ExercisePick, type WorkoutSet } from "./types";
+import BarbellPreview from "./BarbellPreview";
+import { rowGrid, SetIndex, SetMarks, SetText } from "./SetLine";
+import { recordLabels, usesBarbell, type Best, type ExercisePick, type WorkoutSet } from "./types";
 
 type Props = {
   workoutId: string;
@@ -19,38 +22,11 @@ type Props = {
   notice?: ReactNode;
 };
 
-// One line of the ledger: the set number, what was lifted, then its marks on the right.
-const rowGrid = "grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-2";
 // The API takes no weight above this, in either unit. Saying so on the field lets the
 // browser explain it, where a refused request could only say the set was not saved.
 const MAX_WEIGHT = 2000;
 // an inline button inside a sentence, with a 44 px target that does not stretch the line
 const inlineLink = "link -my-3 inline-flex min-h-11 items-center px-1.5";
-
-function SetIndex({ n }: { n: number }) {
-  return <span className="num text-[13px] leading-5 text-muted">{n}</span>;
-}
-
-function SetText({ set, unit }: { set: WorkoutSet; unit: Unit }) {
-  return (
-    <span className="num text-base leading-5 font-medium">
-      {formatLifted(set.weight_kg, unit)} × {set.reps}
-    </span>
-  );
-}
-
-function SetMarks({ set, faded }: { set: WorkoutSet; faded?: boolean }) {
-  return (
-    <>
-      {set.is_warmup && <span className="tag">warmup</span>}
-      {set.records.length > 0 && (
-        <span title={recordLabels(set.records)} className={`pr ${faded ? "is-past" : ""}`}>
-          PR<span className="sr-only">: {recordLabels(set.records)}</span>
-        </span>
-      )}
-    </>
-  );
-}
 
 export default function ExercisePanel({
   workoutId,
@@ -165,6 +141,9 @@ export default function ExercisePanel({
       setConfirming(null);
     }
   }
+
+  // a 45 lb bar with pound plates or a 20 kg bar with kilogram plates, by the lifter's unit
+  const plateSettings = usesBarbell(exercise) ? defaultPlateSettings(unit) : null;
 
   const todayBest = sets
     .filter((s) => !s.is_warmup && s.weight_kg > 0)
@@ -315,6 +294,9 @@ export default function ExercisePanel({
             onChange={setReps}
           />
         </div>
+        {plateSettings && (
+          <BarbellPreview weightInput={weight} unit={unit} settings={plateSettings} />
+        )}
         <label className="sec mt-2 flex min-h-11 items-center gap-2.5">
           <input
             type="checkbox"
