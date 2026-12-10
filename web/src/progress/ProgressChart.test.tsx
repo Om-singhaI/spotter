@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import ProgressChart from "./ProgressChart";
 
 // jsdom has no layout, so the chart is handed a size instead of measuring one.
@@ -37,6 +37,11 @@ function tooltipAt(container: HTMLElement, x: number) {
 
 describe("ProgressChart", () => {
   afterEach(() => {
+    // Unmount before the real clock comes back. Taken down under real timers, the chart's
+    // store leaves a 100 ms timeout behind that calls cancelAnimationFrame, and when that
+    // fires after jsdom is gone the whole run fails with every test passing.
+    cleanup();
+    vi.clearAllTimers();
     vi.useRealTimers();
   });
 
