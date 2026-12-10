@@ -61,7 +61,8 @@ squadsRouter.post("/squads/join", requireUser, async (req, res) => {
     res.status(404).json({ error: "no squad with that code" });
     return;
   }
-  clearMisses(user.id);
+  // a code for a squad the person is already in proves nothing new, so it clears nothing
+  if (result.joined) clearMisses(user.id);
   res
     .status(result.joined ? 201 : 200)
     .json({ squad: { id: result.id, name: result.name }, joined: result.joined });

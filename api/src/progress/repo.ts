@@ -32,10 +32,12 @@ export function exercisesWithHistory(userId: string): Promise<ExerciseHistory[]>
 
 // One point per workout, oldest first: the best estimate, the top weight, and the volume
 // of that session's working sets. The open workout is included so today shows up live.
+// The page counts these points and measures its change from the first of them, so the
+// limit is only a guard against a runaway answer, set far above what anyone will log.
 export async function exerciseProgress(
   userId: string,
   exerciseId: string,
-  limit = 52,
+  limit = 2000,
 ): Promise<ProgressPoint[]> {
   const rows = await sql<ProgressPoint[]>`
     select w.id as workout_id, w.started_at,

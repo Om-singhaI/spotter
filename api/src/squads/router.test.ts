@@ -181,6 +181,20 @@ describe("squads", () => {
     expect(hit.status).toBe(201);
   });
 
+  it("does not let the code of a squad you are already in reset the count", async () => {
+    resetAttempts();
+    const join = (code: string) =>
+      request(app).post("/squads/join").set("Authorization", auth).send({ code });
+    vi.mocked(repo.joinByCode).mockResolvedValue(null);
+    for (let i = 0; i < 19; i++) expect((await join("ZZZZZZ")).status).toBe(404);
+    // the person's own squad: accepted, but it is not a new join
+    vi.mocked(repo.joinByCode).mockResolvedValueOnce({ id: SQUAD_ID, name: "x", joined: false });
+    expect((await join("ABC234")).status).toBe(200);
+    expect((await join("ZZZZZZ")).status).toBe(404);
+    expect((await join("ZZZZZZ")).status).toBe(429);
+    resetAttempts();
+  });
+
   it("lists the caller's squads", async () => {
     vi.mocked(repo.listSquads).mockResolvedValue([
       { id: SQUAD_ID, name: "Purdue Iron", member_count: 2, is_owner: true, joined_at: new Date() },

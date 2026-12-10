@@ -77,6 +77,30 @@ describe("WorkoutPage", () => {
     expect(within(list).getByText(/2 sets · best 135 lb/)).toBeInTheDocument();
   });
 
+  it("leaves warmups and bodyweight sets out of the list's best", async () => {
+    mockApi({
+      "GET /me": () => me,
+      "GET /workouts/current": () => ({
+        workout: WORKOUT,
+        sets: [
+          { ...squatSet("s1", 83.915, 5), is_warmup: true },
+          squatSet("s2", 70.307, 8),
+          {
+            ...squatSet("p1", 0, 10),
+            exercise_id: "Pullups",
+            exercise_name: "Pullups",
+          },
+        ],
+      }),
+    });
+    renderWorkout();
+    const list = await screen.findByRole("list", { name: "Exercises in this workout" });
+    // 185 lb was the warmup; the working set was 155
+    expect(within(list).getByText(/2 sets · best 155 lb/)).toBeInTheDocument();
+    expect(within(list).getByText(/^1 set$/)).toBeInTheDocument();
+    expect(within(list).queryByText(/best 0 lb/)).toBeNull();
+  });
+
   it("shows last session as the ghost row and logs a new set", async () => {
     const logged: unknown[] = [];
     mockApi({
@@ -233,6 +257,76 @@ describe("WorkoutPage", () => {
     const weight = (await screen.findByLabelText(/Weight/)) as HTMLInputElement;
     await waitFor(() => expect(weight.value).toBe("145"));
     expect((screen.getByLabelText("Reps") as HTMLInputElement).value).toBe("6");
+  });
+
+  it("prefills an off grid weight exactly, so logging it again stores the same lift", async () => {
+    const posted: unknown[] = [];
+    mockApi({
+      "GET /me": () => me,
+      "GET /workouts/current": () => ({ workout: WORKOUT, sets: [] }),
+      // 172.4 lb, as typed from a scale, is stored as 78.199 kg
+      "GET /exercises/Barbell_Squat/ghost": () => ({ sets: [squatSet("g1", 78.199, 8)] }),
+      "GET /exercises": () => ({ exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }] }),
+      "POST /workouts/11111111-1111-4111-8111-111111111111/sets": (body) => {
+        posted.push(body);
+        return { set: squatSet("s1", 78.199, 8) };
+      },
+    });
+    renderWorkout();
+    fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Barbell Squat" }));
+    const weight = (await screen.findByLabelText(/Weight/)) as HTMLInputElement;
+    await waitFor(() => expect(weight.value).toBe("172.4"));
+    expect(
+      within(screen.getByRole("list", { name: "Last session" })).getByText(/172.4 lb × 8/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Log set" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ weight: 172.4, unit: "lb", reps: 8 });
+  });
+
+  it("prefills a third decimal when two would relog a different weight", async () => {
+    const posted: unknown[] = [];
+    mockApi({
+      "GET /me": () => me,
+      "GET /workouts/current": () => ({ workout: WORKOUT, sets: [] }),
+      // 45 kg is 99.208 lb; 99.21 would be stored a gram heavier
+      "GET /exercises/Barbell_Squat/ghost": () => ({ sets: [squatSet("g1", 45, 5)] }),
+      "GET /exercises": () => ({ exercises: [{ id: "Barbell_Squat", name: "Barbell Squat" }] }),
+      "POST /workouts/11111111-1111-4111-8111-111111111111/sets": (body) => {
+        posted.push(body);
+        return { set: squatSet("s1", 45, 5) };
+      },
+    });
+    renderWorkout();
+    fireEvent.click(await screen.findByRole("button", { name: "Add exercise" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Barbell Squat" }));
+    const weight = (await screen.findByLabelText(/Weight/)) as HTMLInputElement;
+    await waitFor(() => expect(weight.value).toBe("99.208"));
+    fireEvent.click(screen.getByRole("button", { name: "Log set" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ weight: 99.208, unit: "lb", reps: 5 });
+  });
+
+  it("shows an off grid weight as it was lifted in the list and on the best line", async () => {
+    mockApi({
+      "GET /me": () => me,
+      // 172.4 lb; rounded to a plate it would read 172.5
+      "GET /workouts/current": () => ({ workout: WORKOUT, sets: [squatSet("s1", 78.199, 8)] }),
+      "GET /exercises/Barbell_Squat/ghost": () => ({ sets: [] }),
+      "GET /exercises/Barbell_Squat/best": () => ({
+        best: {
+          best_e1rm_kg: 99.052,
+          best_weight_kg: 78.199,
+          best_set: { weight_kg: 78.199, reps: 8, performed_at: "2026-10-19T10:05:00Z" },
+        },
+      }),
+    });
+    renderWorkout();
+    const list = await screen.findByRole("list", { name: "Exercises in this workout" });
+    expect(within(list).getByText(/1 set · best 172.4 lb/)).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: /Barbell Squat/ }));
+    expect(await screen.findByText(/Best est\. 1RM 218.5 lb \(172.4 lb × 8\)/)).toBeInTheDocument();
   });
 
   it("reports when last session cannot be loaded instead of claiming a first time", async () => {

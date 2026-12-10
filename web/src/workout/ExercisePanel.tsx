@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link } from "react-router-dom";
 import { ArrowUp, Check } from "lucide-react";
 import { apiDelete, apiGet, apiPost } from "../lib/api";
-import { formatWeight, fromKg, type Unit } from "../lib/units";
+import { formatLifted, formatWeight, liftedFromKg, type Unit } from "../lib/units";
 import Page from "../ui/Page";
 import Stepper from "../ui/Stepper";
 import { recordLabels, type Best, type ExercisePick, type WorkoutSet } from "./types";
@@ -34,7 +34,7 @@ function SetIndex({ n }: { n: number }) {
 function SetText({ set, unit }: { set: WorkoutSet; unit: Unit }) {
   return (
     <span className="num text-base leading-5 font-medium">
-      {formatWeight(set.weight_kg, unit)} × {set.reps}
+      {formatLifted(set.weight_kg, unit)} × {set.reps}
     </span>
   );
 }
@@ -103,11 +103,13 @@ export default function ExercisePanel({
   useEffect(loadBest, [loadBest]);
 
   // Prefill from the last set logged today, otherwise from last session's first set.
-  // Only fills empty inputs, so it never replaces something the user typed.
+  // Only fills empty inputs, so it never replaces something the user typed. The weight is
+  // the exact one that was logged, not the rounded display value, so logging it again
+  // stores the same lift.
   useEffect(() => {
     const source = sets.at(-1) ?? (Array.isArray(ghost) ? ghost[0] : undefined);
     if (source && weight === "" && reps === "") {
-      setWeight(String(fromKg(source.weight_kg, unit)));
+      setWeight(String(liftedFromKg(source.weight_kg, unit)));
       setReps(String(source.reps));
     }
     // only when a new source appears
@@ -205,7 +207,7 @@ export default function ExercisePanel({
         ) : best === null ? (
           "No estimated one rep max yet."
         ) : (
-          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatWeight(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
+          `Best est. 1RM ${formatWeight(best.best_e1rm_kg, unit)} (${formatLifted(best.best_set.weight_kg, unit)} × ${best.best_set.reps})`
         )}
         {todayBest > 0 && (
           <span className="ml-2 text-ink">· today {formatWeight(todayBest, unit)}</span>
@@ -287,7 +289,8 @@ export default function ExercisePanel({
       </p>
 
       <form onSubmit={logSet}>
-        {/* side by side from 352 px; narrower than that the number would drop under 16 px */}
+        {/* side by side from 352 px; narrower than that a weight like 137.5 would drop under
+            16 px. A longer one, such as 220.462, is left to run smaller. */}
         <div className="mt-3 grid grid-cols-1 gap-4 min-[352px]:grid-cols-2">
           <Stepper
             label={`Weight (${unit})`}

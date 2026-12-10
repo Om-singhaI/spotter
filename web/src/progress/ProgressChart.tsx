@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fromKg, type Unit } from "../lib/units";
+import { fromKg, liftedFromKg, type Unit } from "../lib/units";
 import type { ProgressPoint } from "./types";
 
 type Props = { points: ProgressPoint[]; unit: Unit };
@@ -24,10 +24,12 @@ const shortDate = (iso: string) =>
 // The lines are drawn at once, with no sweep: a log shows what happened, and an animated
 // line can stall half drawn when the tab is in the background.
 export default function ProgressChart({ points, unit }: Props) {
+  // Keyed by the session's own start time. Keyed by the printed date, two sessions on one
+  // day shared a label and the tooltip showed the first one's numbers for both.
   const data = points.map((p) => ({
-    date: shortDate(p.started_at),
+    at: p.started_at,
     estimate: fromKg(p.best_e1rm_kg, unit),
-    top: fromKg(p.top_weight_kg, unit),
+    top: liftedFromKg(p.top_weight_kg, unit),
   }));
   return (
     <div
@@ -43,14 +45,22 @@ export default function ProgressChart({ points, unit }: Props) {
         >
           <CartesianGrid stroke="#d9d1c4" vertical={false} />
           <XAxis
-            dataKey="date"
+            dataKey="at"
+            tickFormatter={shortDate}
             tick={tick}
             tickLine={false}
             axisLine={false}
             interval="preserveStartEnd"
             minTickGap={24}
           />
-          <YAxis tick={tick} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
+          {/* whole numbers only: two nearly level lines would otherwise print 236.99775 */}
+          <YAxis
+            tick={tick}
+            tickLine={false}
+            axisLine={false}
+            domain={["auto", "auto"]}
+            allowDecimals={false}
+          />
           <Tooltip
             contentStyle={{
               background: "#f7f3ec",
@@ -60,6 +70,7 @@ export default function ProgressChart({ points, unit }: Props) {
               color: "#1b1916",
             }}
             labelStyle={{ color: "#4f4a43" }}
+            labelFormatter={(at) => shortDate(String(at))}
             formatter={(value) => `${value} ${unit}`}
           />
           <Legend

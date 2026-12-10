@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, ChevronRight, Plus } from "lucide-react";
 import { apiGet, apiPost } from "../lib/api";
 import type { Unit } from "../lib/units";
-import { formatWeight } from "../lib/units";
+import { formatLifted } from "../lib/units";
 import ExercisePanel from "../workout/ExercisePanel";
 import ExercisePicker from "../workout/ExercisePicker";
 import Page from "../ui/Page";
@@ -22,6 +22,13 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const today = () =>
   new Date().toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+
+// The heaviest working set of an exercise today. Warmups are left out here as they are for
+// records and charts, and a bodyweight set has no weight to call a best.
+function bestWeight(sets: WorkoutSet[]): number | null {
+  const loaded = sets.filter((s) => !s.is_warmup && s.weight_kg > 0);
+  return loaded.length > 0 ? Math.max(...loaded.map((s) => s.weight_kg)) : null;
+}
 
 export default function WorkoutPage() {
   // null until the profile answers, so a kg lifter never sees or logs in pounds
@@ -196,7 +203,8 @@ export default function WorkoutPage() {
                       <span className="flex flex-none items-center gap-1.5">
                         <span className="sec num">
                           {plural(g.sets.length, "set")}
-                          {` · best ${formatWeight(Math.max(...g.sets.map((s) => s.weight_kg)), unit)}`}
+                          {bestWeight(g.sets) !== null &&
+                            ` · best ${formatLifted(bestWeight(g.sets)!, unit)}`}
                         </span>
                         <ChevronRight
                           size={18}

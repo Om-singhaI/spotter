@@ -1,6 +1,6 @@
 # Spotter database
 
-This is the team guide to the Spotter schema. The whole schema is one migration, supabase/migrations/20260928120000_init.sql, which runs clean on a fresh Supabase project. Read it side by side with this page: the comments in the SQL say what each column is, this page says why it is there and shows the three queries that matter most.
+This is the team guide to the Spotter schema. Nearly all of the schema is one migration, supabase/migrations/20260928120000_init.sql, which runs clean on a fresh Supabase project; the later files in that folder each make one small change and say why at the top. Read it side by side with this page: the comments in the SQL say what each column is, this page says why it is there and shows the three queries that matter most.
 
 Stack: PostgreSQL 17 on Supabase, with login through Supabase Auth so users live in auth.users; an Express API in TypeScript that connects to Postgres with the project connection string (pooled DATABASE_URL, session mode on port 5432, postgres driver) as the postgres role, which owns every table and so bypasses row level security; and a React web app that talks only to the Express API and never queries Postgres directly.
 
@@ -22,7 +22,7 @@ One row per session. started_at defaults to now(); finished_at is null while the
 
 ### workout_sets
 
-The hot table, one row per logged set. user_id is copied from the workout and kept honest by the composite foreign key (workout_id, user_id) to workouts (id, user_id), so the ghost row, the charts and the record check read one index and never join to find the owner, and the RLS policy is a single column compare. weight_kg is kilograms as numeric(7,3), zero allowed for bodyweight work; reps, the optional rpe and is_warmup are as logged. Warmup sets show in the ghost row but never count for records, charts or volume. e1rm_kg is a stored generated column, round(weight_kg * (1 + reps / 30.0), 3), so the Epley formula lives in one place and the integer division trap (30 instead of 30.0) cannot recur in copies of the query.
+The hot table, one row per logged set. user_id is copied from the workout and kept honest by the composite foreign key (workout_id, user_id) to workouts (id, user_id), so the ghost row, the charts and the record check read one index and never join to find the owner, and the RLS policy is a single column compare. weight_kg is kilograms as numeric(7,3), zero allowed for bodyweight work; reps, the optional rpe and is_warmup are as logged. Warmup sets show in the ghost row but never count for records, charts or volume. e1rm_kg is a stored generated column, round(weight_kg * (1 + reps / 30.0), 3), so the Epley formula lives in one place and the integer division trap (30 instead of 30.0) cannot recur in copies of the query. A set of one rep is the exception: it is a one rep max already, so its e1rm_kg is the weight itself (migration 20261202120000_single_rep_estimate.sql).
 
 performed_at is when the set happened. It orders the ghost row and the charts and is the hook for offline sync, where the client sends its own value and created_at stays server time. It defaults to clock_timestamp() rather than now() so rows written in one statement still get distinct ordered values. The API sends performed_at explicitly whenever it writes more than one set in a statement.
 
@@ -94,7 +94,7 @@ order by s.performed_at, s.id;
 
 ### Record check
 
-The API runs this in the same transaction right after it saves a set. n is the new set, b is the best of the user's earlier non warmup sets for the exercise (read through workout_sets_user_exercise_performed_idx) and k is the three kinds. The first non warmup set of an exercise counts as max_weight and max_e1rm. max_reps_at_weight needs an earlier non warmup set at that exact weight_kg, otherwise every new lighter weight would post a record. A warmup set matches nothing in n and inserts nothing. A bodyweight set (weight_kg of 0) can only earn max_reps_at_weight, since a heaviest weight or an estimate of zero means nothing. on conflict makes a retry harmless, and the returned kinds are what the API shows the user and what the squad feed later reads. Deleting a set removes its records through the cascade. When a set is edited, or whenever a recompute is needed, delete the user's records for the exercise and replay this statement over their non warmup sets in performed_at order.
+The API runs this in the same transaction right after it saves a set. n is the new set, b is the best of the user's earlier non warmup sets for the exercise (read through workout_sets_user_exercise_performed_idx) and k is the three kinds. The first non warmup set of an exercise counts as max_weight and max_e1rm. max_reps_at_weight needs an earlier non warmup set at that exact weight_kg, otherwise every new lighter weight would post a record. A warmup set matches nothing in n and inserts nothing. A bodyweight set (weight_kg of 0) can only earn max_reps_at_weight, since a heaviest weight or an estimate of zero means nothing. An estimate has to clear the old best by more than 0.003 kg: two sets that tie in pounds, such as 200 lb for 5 and 175 lb for 10, can store estimates a gram or two apart once each weight is rounded to kilograms, and a tie is not a record. On the half pound and quarter kilo grids a real gain is never stored less than 0.005 kg above the old best. on conflict makes a retry harmless, and the returned kinds are what the API shows the user and what the squad feed later reads. Deleting a set removes its records through the cascade. When a set is edited, or whenever a recompute is needed, delete the user's records for the exercise and replay this statement over their non warmup sets in performed_at order.
 
 ```sql
 -- prepare record_check(uuid, text, uuid)
@@ -122,7 +122,7 @@ insert into public.personal_records (user_id, exercise_id, set_id, kind, achieve
 select n.user_id, n.exercise_id, n.id, k.kind, n.performed_at
 from n, b, k
 where (k.kind = 'max_weight' and n.weight_kg > 0 and (b.max_weight is null or n.weight_kg > b.max_weight))
-   or (k.kind = 'max_e1rm' and n.weight_kg > 0 and (b.max_e1rm is null or n.e1rm_kg > b.max_e1rm))
+   or (k.kind = 'max_e1rm' and n.weight_kg > 0 and (b.max_e1rm is null or n.e1rm_kg > b.max_e1rm + 0.003))
    or (k.kind = 'max_reps_at_weight' and n.reps > b.reps_at_weight)
 on conflict (set_id, kind) do nothing
 returning kind;
