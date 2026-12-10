@@ -1,6 +1,6 @@
 # Spotter database
 
-This is the team guide to the Spotter schema. Nearly all of the schema is one migration, supabase/migrations/20260928120000_init.sql, which runs clean on a fresh Supabase project; the later files in that folder each make one small change and say why at the top. Read it side by side with this page: the comments in the SQL say what each column is, this page says why it is there and shows the three queries that matter most.
+This is the team guide to the Spotter schema. Nearly all of the schema is one migration, supabase/migrations/20260928120000_init.sql, which runs clean on a fresh Supabase project; the later files in that folder each make one small change and say why at the top. Read it side by side with this page: the comments in the SQL say what each column is, this page says why it is there and shows the queries that matter most.
 
 Stack: PostgreSQL 17 on Supabase, with login through Supabase Auth so users live in auth.users; an Express API in TypeScript that connects to Postgres with the project connection string (pooled DATABASE_URL, session mode on port 5432, postgres driver) as the postgres role, which owns every table and so bypasses row level security; and a React web app that talks only to the Express API and never queries Postgres directly.
 
