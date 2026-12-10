@@ -167,4 +167,24 @@ describe("feedVersion", () => {
   it("changes with the caller's unit", () => {
     expect(feedVersion({ ...feed, unit: "kg" })).not.toBe(feedVersion(feed));
   });
+
+  it("changes when any one field of an event changes", () => {
+    // every field of Ben's record with another value, a new name and a new time included
+    const other: repo.FeedEvent = {
+      id: "record:dddddddd-0000-4000-8000-000000000013",
+      type: "workout",
+      occurred_at: new Date("2026-12-10T15:04:06.123Z"),
+      user_id: USER_ID,
+      display_name: "Benjamin",
+      is_me: true,
+      exercise_name: "Front Squat",
+      kinds: ["max_weight"],
+      weight_kg: 100,
+      reps: 6,
+    };
+    for (const [field, value] of Object.entries(other)) {
+      const events = [{ ...benRecord, [field]: value }, anaWorkout, anaRecord];
+      expect(feedVersion({ ...feed, events }), field).not.toBe(feedVersion(feed));
+    }
+  });
 });
