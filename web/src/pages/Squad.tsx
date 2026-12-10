@@ -10,6 +10,7 @@ import {
   type SquadDetail,
   type SquadMember,
 } from "../squads/types";
+import Leaderboard from "../squads/Leaderboard";
 import SquadFeed from "../squads/SquadFeed";
 import Page from "../ui/Page";
 
@@ -170,6 +171,7 @@ export default function SquadPage() {
           </div>
 
           <SquadFeed key={squad.id} squadId={squad.id} />
+          <Leaderboard squadId={squad.id} />
 
           <table aria-label="Members" className="mt-7 w-full table-fixed">
             <thead>

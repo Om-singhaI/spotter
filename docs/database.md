@@ -1,6 +1,6 @@
 # Spotter database
 
-This is the team guide to the Spotter schema. Nearly all of the schema is one migration, supabase/migrations/20260928120000_init.sql, which runs clean on a fresh Supabase project; the later files in that folder each make one small change and say why at the top. Read it side by side with this page: the comments in the SQL say what each column is, this page says why it is there and shows the three queries that matter most.
+This is the team guide to the Spotter schema. Nearly all of the schema is one migration, supabase/migrations/20260928120000_init.sql, which runs clean on a fresh Supabase project; the later files in that folder each make one small change and say why at the top. Read it side by side with this page: the comments in the SQL say what each column is, this page says why it is there and shows the queries that matter most.
 
 Stack: PostgreSQL 17 on Supabase, with login through Supabase Auth so users live in auth.users; an Express API in TypeScript that connects to Postgres with the project connection string (pooled DATABASE_URL, session mode on port 5432, postgres driver) as the postgres role, which owns every table and so bypasses row level security; and a React web app that talks only to the Express API and never queries Postgres directly.
 
@@ -10,7 +10,7 @@ Shape: seven tables, one trigger function (set_updated_at), two helper functions
 
 ### profiles
 
-One row per user, keyed by the same uuid as auth.users. The API upserts the row on the first authenticated request (insert on conflict do nothing), so there is no auth trigger to maintain. display_name is what squad mates see. weight_unit (kg or lb, default lb) is only the display preference; every stored weight is kilograms. timezone is an IANA zone name that the API sets from the browser; streaks count sessions per local week, and a check constraint rejects an unknown zone name on write so a typo cannot break the streak query later. share_numbers (default false) is the privacy opt in: while it is false, squad mates can see that a record happened but never the weight or the reps.
+One row per user, keyed by the same uuid as auth.users. The API upserts the row on the first authenticated request (insert on conflict do nothing), so there is no auth trigger to maintain. display_name is what squad mates see. weight_unit (kg or lb, default lb) is only the display preference; every stored weight is kilograms. timezone is an IANA zone name. The web app sends the browser's zone with GET /me/stats (the tz query parameter) and the API stores it here when it differs; streaks count sessions per local week, and a check constraint rejects an unknown zone name on write so a typo cannot break the streak query later. share_numbers (default false) is the privacy opt in: while it is false, squad mates can see that a record happened but never the weight or the reps.
 
 ### exercises
 
@@ -65,7 +65,7 @@ The two helpers, is_squad_member(squad) and is_squad_mate(user), are security de
 
 Supabase's default privileges hand anon, authenticated and service_role full access to every new table and function in public. Spotter has no logged out reads, so anon is revoked from every table and from the two helpers. Default privileges for anon are also revoked, so tables added in later migrations start with no anon access; they still need RLS enabled and their own policies. authenticated keeps select, insert, update and delete on every table, narrowed by the policies above, with one exception: on squads it has column level insert (name, created_by) and update (name) only, so a client can never write join_code and cannot probe for codes by writing one and reading the unique violation. service_role keeps everything, as Supabase expects, but the Express API does not use it.
 
-## The three queries
+## The queries
 
 The API runs each of these as a prepared statement and the smoke test prepares them under the same names and runs the text below verbatim, so change a query here and in the API together.
 
@@ -130,44 +130,38 @@ returning kind;
 
 ### Leaderboard
 
-members is the roster with names, which is why squad mates may read each other's profiles. Consistency is the count of finished workouts started in the last N weeks, a rolling window so every member is measured the same way (streaks, unlike this, cut weeks at local midnight using profiles.timezone). Improvement has one definition everywhere: recent_best is the member's best e1rm_kg over all of their non warmup sets performed in the last 30 days, earlier_best is their best over all of their non warmup sets performed before that, and the percent change is null when either side is missing, so a new member shows a count and no improvement rather than a made up number. Nothing here reveals a weight: sessions is a count and improvement is a percent, so this query cannot rank by absolute weight and by product rule never will. The default order is sessions, then improvement; the API reorders for the improvement tab.
+members is the roster with names, which is why squad mates may read each other's profiles, and it is empty unless the caller ($2) is in the squad, which is how the API answers 404 to everyone else. since is local midnight 27 days before the member's today in profiles.timezone, so the window is 28 calendar days on the member's own clock, never now() minus 28 days. Consistency is sessions: the member's finished workouts that have at least one set, each dated by its first set (the earliest performed_at), never by the Start or Finish tap, and counted when that first set falls in the window. A warmup counts as a set, an open workout is not a session until it is finished, and a finished workout with no sets is not one at all. Streaks count the same sessions, so the two can never disagree about whether someone showed up. Self improvement is records: the sets in the same window that earned a personal record of any kind, counted per set, so one set that beat three kinds is one record; it is the figure the roster shows for 7 days, and a record counts from the moment its set is saved, whether or not the workout is finished. last_session_at is the latest set of any finished workout, whatever the window, and only breaks ties. The statement never reads weight_kg, reps or e1rm_kg, so it cannot rank by absolute weight, by product rule never will, and has nothing for share_numbers to hide. Rows come back in roster order. The API ranks them in rankLeaderboard (api/src/squads/leaderboard.ts), where the unit tests can reach the rule: most sessions, then most records, then the most recent session with never trained last, then the longest standing member.
 
 ```sql
--- prepare leaderboard(uuid, int)
--- $1 squad_id, $2 how many weeks the consistency window covers
+-- prepare leaderboard(uuid, uuid)
+-- $1 squad_id, $2 the member who is asking
 with members as (
-  select m.user_id, p.display_name
+  select m.user_id, m.joined_at, p.display_name,
+         (((now() at time zone p.timezone)::date - 27)::timestamp at time zone p.timezone) as since
   from public.squad_members m
   join public.profiles p on p.id = m.user_id
   where m.squad_id = $1
-),
-session_counts as (
-  select w.user_id, count(*) as sessions
-  from public.workouts w
-  join members m on m.user_id = w.user_id
-  where w.finished_at is not null
-    and w.started_at >= now() - make_interval(weeks => $2)
-  group by w.user_id
-),
-best as (
-  select s.user_id,
-    max(s.e1rm_kg) filter (where s.performed_at >= now() - interval '30 days') as recent_best,
-    max(s.e1rm_kg) filter (where s.performed_at <  now() - interval '30 days') as earlier_best
-  from public.workout_sets s
-  join members m on m.user_id = s.user_id
-  where not s.is_warmup
-  group by s.user_id
+    and exists (select 1 from public.squad_members me
+                where me.squad_id = $1 and me.user_id = $2)
 )
-select m.user_id, m.display_name,
-  coalesce(c.sessions, 0) as sessions,
-  case
-    when b.recent_best is null or b.earlier_best is null or b.earlier_best = 0 then null
-    else round((b.recent_best - b.earlier_best) * 100 / b.earlier_best, 1)
-  end as improvement_pct
+select m.user_id, m.display_name, m.joined_at,
+       (m.user_id = $2) as is_me,
+       (select count(*)::int
+          from (select min(s.performed_at) as lifted_at
+                  from public.workouts w
+                  join public.workout_sets s on s.workout_id = w.id
+                  where w.user_id = m.user_id and w.finished_at is not null
+                  group by w.id) x
+          where x.lifted_at >= m.since) as sessions,
+       (select count(distinct r.set_id)::int
+          from public.personal_records r
+          where r.user_id = m.user_id and r.achieved_at >= m.since) as records,
+       (select max(s.performed_at)
+          from public.workout_sets s
+          join public.workouts w on w.id = s.workout_id
+          where s.user_id = m.user_id and w.finished_at is not null) as last_session_at
 from members m
-left join session_counts c on c.user_id = m.user_id
-left join best b on b.user_id = m.user_id
-order by sessions desc, improvement_pct desc nulls last, m.display_name;
+order by m.joined_at, m.user_id;
 ```
 
 ### Squad feed
@@ -222,6 +216,44 @@ select 'workout:' || f.workout_id, 'workout', f.finished_at,
 from finished f
 order by occurred_at desc, id
 limit $3;
+```
+
+### Streaks
+
+GET /me/stats answers with the sessions in the current week and the streak of weeks in a row with at least one session. A session is a workout whose finished_at is not null and that has at least one set, the same thing the leaderboard counts. Warmup sets count toward having a set, and an open workout is not a session until Finish is tapped. A session happened at the time of its first set, min(workout_sets.performed_at), never started_at and never finished_at, so a workout left open and trained days later counts for the week it was trained. Its local day is (lifted_at at time zone profiles.timezone)::date, in the lifter's own zone, and today is (now() at time zone profiles.timezone)::date, the database clock. profiles.timezone is written only by this route, from the browser's tz, and is America/New_York until then. A week is Monday 00:00 through Sunday 24:00 in profiles.timezone. The streak is the weeks in a row with at least one session, counted back from this week when it has a session and otherwise from last week, so a week with no session yet does not break the streak until it is over, and it is 0 only when neither week has one. Only the current streak is counted and nothing is stored. The query only turns instants into local days, which leave the API as YYYY-MM-DD strings and never as Date objects. No SQL truncates to a week: the week math is weekStart and weekStats in api/src/me/weeks.ts, where the unit tests can reach it. The smoke test runs this text on a lifter in America/Chicago with sets either side of a Sunday midnight, and a unit test (api/src/me/repo.test.ts) fails when the API, this page and the smoke test stop holding the same text.
+
+```sql
+-- prepare session_days(uuid)
+-- $1 user_id
+with zone as (
+  select coalesce(
+    (select p.timezone from public.profiles p where p.id = $1),
+    'America/New_York'
+  ) as tz
+),
+sessions as (
+  select w.id, min(s.performed_at) as lifted_at
+  from public.workouts w
+  join public.workout_sets s on s.workout_id = w.id
+  where w.user_id = $1
+    and w.finished_at is not null
+  group by w.id
+),
+days as (
+  select (x.lifted_at at time zone z.tz)::date as day, count(*)::int as sessions
+  from sessions x
+  cross join zone z
+  group by 1
+)
+select z.tz as timezone,
+       to_char(now() at time zone z.tz, 'YYYY-MM-DD') as today,
+       coalesce(
+         (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'sessions', d.sessions)
+                          order by d.day desc)
+          from days d),
+         '[]'::json
+       ) as days
+from zone z;
 ```
 
 ## Diagram
