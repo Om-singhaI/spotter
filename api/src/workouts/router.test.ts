@@ -154,7 +154,8 @@ describe("workout history", () => {
     expect(ok.status).toBe(200);
     expect(repo.completedWorkouts).toHaveBeenCalledWith(USER_ID, 5, 10);
     vi.mocked(repo.completedWorkouts).mockClear();
-    for (const query of ["limit=0", "limit=51", "limit=nope", "offset=-1", "offset=1.5"]) {
+    const bad = ["limit=0", "limit=51", "limit=nope", "offset=-1", "offset=1.5", "offset=10001"];
+    for (const query of bad) {
       const res = await request(app).get(`/workouts/history?${query}`).set("Authorization", auth);
       expect(res.status).toBe(400);
     }

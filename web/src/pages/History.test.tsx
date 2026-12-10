@@ -35,8 +35,8 @@ const squatSet = {
   records: [],
 };
 
-function renderHistory() {
-  state.session = fakeSession();
+function renderHistory(signedIn = true) {
+  if (signedIn) state.session = fakeSession();
   return render(
     <MemoryRouter initialEntries={["/history"]}>
       <AuthProvider>
@@ -369,6 +369,7 @@ describe("Workout history", () => {
     renderHistory();
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load workout history.");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
     expect(await screen.findByRole("list", { name: "Completed workouts" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(attempts).toBe(2);
@@ -411,6 +412,108 @@ describe("Workout history", () => {
     // 78.199 kg is 172.4 lb; rounding it like a bar would say 172.5
     expect(await screen.findByText("172.4 lb × 5")).toBeInTheDocument();
     expect(screen.getByText("0 lb × 10")).toBeInTheDocument();
+  });
+
+  it("shows the load error with Retry when the profile cannot be read", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/api/me"
+          ? Response.json({ error: "unavailable" }, { status: 500 })
+          : Response.json({ workouts: [first], has_more: false }),
+      ),
+    );
+    renderHistory();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load workout history.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Completed workouts" })).not.toBeInTheDocument();
+  });
+
+  it("sends a signed out visitor to Log in without asking the API", async () => {
+    const requests = mockRequests(() => ({ workouts: [first], has_more: false }));
+    renderHistory(false);
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(requests).toEqual([]);
+  });
+
+  it("leaves out a zero record count and says so when a workout has no sets", async () => {
+    mockRequests(() => ({ workouts: [second], has_more: false }));
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    const row = within(list).getByRole("button", { name: /View/ });
+    expect(row).toHaveTextContent("1 exercise · 2 sets");
+    expect(row).not.toHaveTextContent(/record/);
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(row);
+    expect(await screen.findByText("No sets recorded.")).toBeInTheDocument();
+    expect(row).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("adds the year to a workout from another year", async () => {
+    const now = new Date();
+    const recent = { ...first, started_at: now.toISOString() };
+    const old = {
+      ...second,
+      started_at: new Date(now.getTime() - 400 * 86_400_000).toISOString(),
+    };
+    mockRequests(() => ({ workouts: [recent, old], has_more: false }));
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    const [recentRow, oldRow] = within(list).getAllByRole("button");
+    const day = (iso: string, year?: "numeric") =>
+      new Date(iso).toLocaleDateString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year,
+      });
+    expect(recentRow).toHaveTextContent(day(recent.started_at));
+    expect(recentRow).not.toHaveTextContent(day(recent.started_at, "numeric"));
+    expect(oldRow).toHaveTextContent(day(old.started_at, "numeric"));
+  });
+
+  it("asks for each further page where the last one ended", async () => {
+    const workout = (n: number) => ({
+      ...second,
+      id: `00000000-0000-4000-8000-00000000000${n}`,
+    });
+    const requests = mockRequests((url) => {
+      const offset = Number(url.split("offset=")[1]);
+      return { workouts: [workout(offset), workout(offset + 1)], has_more: offset < 4 };
+    });
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(4));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(6));
+    expect(requests.filter((url) => url.includes("/workouts/history"))).toEqual([
+      "/api/workouts/history?limit=20&offset=0",
+      "/api/workouts/history?limit=20&offset=2",
+      "/api/workouts/history?limit=20&offset=4",
+    ]);
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
+  it("clears the Load more error and holds the button while the next try is out", async () => {
+    const retry = held();
+    let asked = 0;
+    mockRequests((url) => {
+      if (url.includes("offset=0")) return { workouts: [first], has_more: true };
+      asked++;
+      if (asked === 1) throw new Error("network failure");
+      return retry.promise;
+    });
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load more workouts.");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeDisabled();
+    retry.answer({ workouts: [second], has_more: false });
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
+    expect(asked).toBe(2);
   });
 
   it("keeps the error and Retry on the open workout when an earlier request fails late", async () => {

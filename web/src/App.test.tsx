@@ -84,10 +84,11 @@ describe("Home for a signed in lifter", () => {
     expect(iron).toHaveTextContent(/3 members/);
   });
 
-  it("links to the workout history", async () => {
+  it("links to the workout history from the Logbook section", async () => {
     mockApi(base);
     renderAt("/", true);
-    expect(await screen.findByRole("link", { name: /Workout history/ })).toHaveAttribute(
+    const logbook = await screen.findByRole("region", { name: "Logbook" });
+    expect(within(logbook).getByRole("link", { name: /Workout history/ })).toHaveAttribute(
       "href",
       "/history",
     );
