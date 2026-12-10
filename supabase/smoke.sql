@@ -15,15 +15,17 @@ insert into public.exercises (id, owner_id, name, category) values
   ('cccccccc-0000-4000-8000-00000000000c', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Band Row', 'strength')
 -- the seed may already have loaded the two library rows; keep whatever is there
 on conflict (id) do nothing;
--- Ana trained 10 days and 1 day ago, Ben 40 days and 2 days ago; every workout is finished
+-- Ana trained 10 days and 1 day ago, Ben 40 days and 2 days ago, and those four are finished.
+-- Ben also has a workout open right now, which is not a session until he finishes it.
 insert into public.workouts (id, user_id, started_at, finished_at) values
   ('a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '10 days', now() - interval '10 days' + interval '1 hour'),
   ('a2a2a2a2-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '1 day',   now() - interval '1 day'   + interval '1 hour'),
   ('b1b1b1b1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '40 days', now() - interval '40 days' + interval '1 hour'),
-  ('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '2 days',  now() - interval '2 days'  + interval '1 hour');
+  ('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '2 days',  now() - interval '2 days'  + interval '1 hour'),
+  ('b3b3b3b3-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '1 hour',  null);
 -- Ana's first bench day has a flagged warmup at the working weight with more reps than her new
--- set, so a record check that ignores is_warmup fails below. Ben's bench e1rm goes from 96 to
--- 108, exactly 12.5 percent; his band row has no history from a month ago and must not count.
+-- set, so a record check that ignores is_warmup fails below. The set in Ben's open workout
+-- beats nothing he has lifted before, so it earns no record.
 insert into public.workout_sets (id, workout_id, user_id, exercise_id, weight_kg, reps, rpe, is_warmup, performed_at) values
   ('dddddddd-0000-4000-8000-000000000001', 'a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Barbell_Bench_Press_-_Medium_Grip',    100, 8,  null, true,  now() - interval '10 days' + interval '1 min'),
   ('dddddddd-0000-4000-8000-000000000002', 'a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Barbell_Bench_Press_-_Medium_Grip',    100, 5,  8,    false, now() - interval '10 days' + interval '5 min'),
@@ -32,7 +34,8 @@ insert into public.workout_sets (id, workout_id, user_id, exercise_id, weight_kg
   ('dddddddd-0000-4000-8000-000000000005', 'a2a2a2a2-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Barbell_Bench_Press_-_Medium_Grip',    100, 7,  9,    false, now() - interval '1 day'   + interval '5 min'),
   ('dddddddd-0000-4000-8000-000000000011', 'b1b1b1b1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Barbell_Bench_Press_-_Medium_Grip',    80,  6,  null, false, now() - interval '40 days' + interval '5 min'),
   ('dddddddd-0000-4000-8000-000000000012', 'b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Barbell_Bench_Press_-_Medium_Grip',    90,  6,  null, false, now() - interval '2 days'  + interval '5 min'),
-  ('dddddddd-0000-4000-8000-000000000013', 'b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-0000-4000-8000-00000000000c', 20,  12, null, false, now() - interval '2 days'  + interval '10 min');
+  ('dddddddd-0000-4000-8000-000000000013', 'b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-0000-4000-8000-00000000000c', 20,  12, null, false, now() - interval '2 days'  + interval '10 min'),
+  ('dddddddd-0000-4000-8000-000000000014', 'b3b3b3b3-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Barbell_Bench_Press_-_Medium_Grip',    90,  5,  null, false, now() - interval '1 hour'  + interval '5 min');
 -- records the API would already hold: each first work set is a record of all three kinds and
 -- Ana's 105 x 1 only beat max_weight. Her newest set is checked below, not seeded.
 insert into public.personal_records (user_id, exercise_id, set_id, kind, achieved_at)
@@ -102,47 +105,57 @@ select n.user_id, n.exercise_id, n.id, r.kind, n.performed_at
 from record_check r, public.workout_sets n where n.id = 'dddddddd-0000-4000-8000-000000000005'
 on conflict (set_id, kind) do nothing;
 
--- 3. Leaderboard: sessions are finished workouts in the last 4 weeks. Improvement is the percent
---    change of best e1rm now versus best e1rm as of one month ago, per exercise and averaged over
---    the exercises that have both, never an absolute weight. Expected: Ana 2 sessions and no
---    improvement yet, Ben 1 session and 12.5 percent, so each of them tops one ranking.
-create temp table leaderboard as
-with sessions as (
-  select m.user_id, count(w.id) as sessions
+-- 3. Leaderboard, as Ana asks for it. A session is a finished workout with at least one set,
+--    dated by its first set, and the window is each member's last 28 local days. Nothing here
+--    reads a weight. Expected: Ana 2 sessions and 4 record sets, Ben 1 session and 1 record
+--    set because his workout 40 days ago is outside the window and the one he has open is not
+--    a session yet. Ana's last session is the more recent one, because the set Ben logged
+--    an hour ago is in that open workout. Someone outside the squad gets no rows at all.
+prepare leaderboard(uuid, uuid) as
+with members as (
+  select m.user_id, m.joined_at, p.display_name,
+         (((now() at time zone p.timezone)::date - 27)::timestamp at time zone p.timezone) as since
   from public.squad_members m
-  left join public.workouts w on w.user_id = m.user_id
-    and w.finished_at is not null and w.started_at >= now() - interval '4 weeks'
-  where m.squad_id = 'eeeeeeee-0000-4000-8000-00000000000e'
-  group by m.user_id),
-best as (
-  select s.user_id, s.exercise_id, max(s.e1rm_kg) as now_best,
-         max(s.e1rm_kg) filter (where s.performed_at < now() - interval '1 month') as then_best
-  from public.workout_sets s
-  join public.squad_members m on m.user_id = s.user_id
-  where m.squad_id = 'eeeeeeee-0000-4000-8000-00000000000e' and not s.is_warmup
-  group by s.user_id, s.exercise_id),
-improvement as (
-  select user_id, avg((now_best - then_best) * 100 / then_best) as pct
-  from best where then_best > 0 group by user_id)
-select p.id as user_id, p.display_name, se.sessions, round(i.pct, 1) as improvement_pct,
-       rank() over (order by se.sessions desc) as consistency_rank,
-       rank() over (order by i.pct desc nulls last) as improvement_rank
-from sessions se
-join public.profiles p on p.id = se.user_id
-left join improvement i on i.user_id = se.user_id
-order by consistency_rank, improvement_rank;
-select * from leaderboard;
+  join public.profiles p on p.id = m.user_id
+  where m.squad_id = $1
+    and exists (select 1 from public.squad_members me
+                where me.squad_id = $1 and me.user_id = $2)
+)
+select m.user_id, m.display_name, m.joined_at,
+       (m.user_id = $2) as is_me,
+       (select count(*)::int
+          from (select min(s.performed_at) as lifted_at
+                  from public.workouts w
+                  join public.workout_sets s on s.workout_id = w.id
+                  where w.user_id = m.user_id and w.finished_at is not null
+                  group by w.id) x
+          where x.lifted_at >= m.since) as sessions,
+       (select count(distinct r.set_id)::int
+          from public.personal_records r
+          where r.user_id = m.user_id and r.achieved_at >= m.since) as records,
+       (select max(s.performed_at)
+          from public.workout_sets s
+          join public.workouts w on w.id = s.workout_id
+          where s.user_id = m.user_id and w.finished_at is not null) as last_session_at
+from members m
+order by m.joined_at, m.user_id;
+create temp table leaderboard as
+  execute leaderboard('eeeeeeee-0000-4000-8000-00000000000e', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+create temp table leaderboard_outsider as
+  execute leaderboard('eeeeeeee-0000-4000-8000-00000000000e', 'ffffffff-ffff-4fff-8fff-ffffffffffff');
+select display_name, is_me, sessions, records from leaderboard;
 do $$ declare ana record; ben record; begin
   select * into strict ana from leaderboard where display_name = 'Ana';
   select * into strict ben from leaderboard where display_name = 'Ben';
   if (select count(*) from leaderboard) <> 2
-     or ana.sessions is distinct from 2 or ana.consistency_rank is distinct from 1
-     or ben.sessions is distinct from 1 or ben.consistency_rank is distinct from 2 then
-    raise exception 'leaderboard consistency wrong: Ana %, Ben %', ana, ben;
+     or ana.is_me is not true or ben.is_me is not false
+     or ana.sessions is distinct from 2 or ana.records is distinct from 4
+     or ben.sessions is distinct from 1 or ben.records is distinct from 1
+     or (ana.last_session_at > ben.last_session_at) is not true then
+    raise exception 'leaderboard wrong: Ana %, Ben %', ana, ben;
   end if;
-  if ana.improvement_pct is not null or ana.improvement_rank is distinct from 2
-     or ben.improvement_pct is distinct from 12.5 or ben.improvement_rank is distinct from 1 then
-    raise exception 'leaderboard improvement wrong: Ana %, Ben %', ana, ben;
+  if (select count(*) from leaderboard_outsider) <> 0 then
+    raise exception 'leaderboard: someone outside the squad can read it';
   end if;
 end $$;
 commit;

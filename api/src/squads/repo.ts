@@ -1,4 +1,5 @@
 import { sql } from "../db.js";
+import { LEADERBOARD_DAYS, type LeaderboardRow } from "./leaderboard.js";
 
 export type SquadSummary = {
   id: string;
@@ -130,6 +131,50 @@ export async function squadDetail(userId: string, squadId: string): Promise<Squa
     order by m.joined_at, m.user_id
   `;
   return { squad, members };
+}
+
+// The board's figures, one row per member in roster order; rankLeaderboard puts them in
+// order. Null means the caller is not in the squad or it does not exist: the exists on the
+// caller's own membership row is the authorization check, and a squad always has a member.
+// A session is a finished workout with at least one set, dated by its first set, and since
+// is local midnight 27 days before the member's today. Only counts and times are read. No
+// weight, reps or estimate is selected, so share_numbers has nothing to hide here: never
+// add one, not even for members who share.
+export async function leaderboardRows(
+  userId: string,
+  squadId: string,
+): Promise<LeaderboardRow[] | null> {
+  const rows = await sql<LeaderboardRow[]>`
+    with members as (
+      select m.user_id, m.joined_at, p.display_name,
+             (((now() at time zone p.timezone)::date - ${LEADERBOARD_DAYS - 1}::int)::timestamp
+                at time zone p.timezone) as since
+      from public.squad_members m
+      join public.profiles p on p.id = m.user_id
+      where m.squad_id = ${squadId}
+        and exists (select 1 from public.squad_members me
+                    where me.squad_id = ${squadId} and me.user_id = ${userId})
+    )
+    select m.user_id, m.display_name, m.joined_at,
+           (m.user_id = ${userId}::uuid) as is_me,
+           (select count(*)::int
+              from (select min(s.performed_at) as lifted_at
+                      from public.workouts w
+                      join public.workout_sets s on s.workout_id = w.id
+                      where w.user_id = m.user_id and w.finished_at is not null
+                      group by w.id) x
+              where x.lifted_at >= m.since) as sessions,
+           (select count(distinct r.set_id)::int
+              from public.personal_records r
+              where r.user_id = m.user_id and r.achieved_at >= m.since) as records,
+           (select max(s.performed_at)
+              from public.workout_sets s
+              join public.workouts w on w.id = s.workout_id
+              where s.user_id = m.user_id and w.finished_at is not null) as last_session_at
+    from members m
+    order by m.joined_at, m.user_id
+  `;
+  return rows.length > 0 ? rows : null;
 }
 
 // False when the caller is not a member (or the squad is gone). The row lock on the squad

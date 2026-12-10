@@ -7,6 +7,7 @@ vi.mock("./repo.js", () => ({
   joinByCode: vi.fn(),
   listSquads: vi.fn(async () => []),
   squadDetail: vi.fn(),
+  leaderboardRows: vi.fn(),
   leaveSquad: vi.fn(),
 }));
 
@@ -56,6 +57,7 @@ describe("squads", () => {
     expect((await request(app).post("/squads").send({ name: "x" })).status).toBe(401);
     expect((await request(app).post("/squads/join").send({ code: "ABC234" })).status).toBe(401);
     expect((await request(app).get(`/squads/${SQUAD_ID}`)).status).toBe(401);
+    expect((await request(app).get(`/squads/${SQUAD_ID}/leaderboard`)).status).toBe(401);
     expect((await request(app).delete(`/squads/${SQUAD_ID}/members/me`)).status).toBe(401);
     expect(repo.createSquad).not.toHaveBeenCalled();
   });
@@ -262,6 +264,93 @@ describe("squads", () => {
     expect(gone.status).toBe(404);
     const bad = await request(app).get("/squads/not-a-uuid").set("Authorization", auth);
     expect(bad.status).toBe(400);
+  });
+
+  it("ranks the leaderboard from the repo's counts and marks the caller", async () => {
+    const THIRD_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const lastSession = new Date("2026-12-08T23:10:00Z");
+    // roster order, which is not the ranking
+    vi.mocked(repo.leaderboardRows).mockResolvedValueOnce([
+      {
+        user_id: USER_ID,
+        display_name: "Ana",
+        joined_at: created.created_at,
+        is_me: true,
+        sessions: 3,
+        records: 2,
+        last_session_at: new Date("2026-12-07T10:00:00Z"),
+      },
+      {
+        user_id: OTHER_ID,
+        display_name: "Ben",
+        joined_at: created.created_at,
+        is_me: false,
+        sessions: 0,
+        records: 0,
+        last_session_at: null,
+      },
+      {
+        user_id: THIRD_ID,
+        display_name: "Cy",
+        joined_at: created.created_at,
+        is_me: false,
+        sessions: 9,
+        records: 1,
+        last_session_at: lastSession,
+      },
+    ]);
+    const res = await request(app)
+      .get(`/squads/${SQUAD_ID}/leaderboard`)
+      .set("Authorization", auth);
+    expect(res.status).toBe(200);
+    expect(repo.leaderboardRows).toHaveBeenCalledWith(USER_ID, SQUAD_ID);
+    expect(res.body.window_days).toBe(28);
+    expect(res.body.entries).toEqual([
+      {
+        rank: 1,
+        user_id: THIRD_ID,
+        display_name: "Cy",
+        is_me: false,
+        sessions: 9,
+        records: 1,
+        last_session_at: lastSession.toISOString(),
+      },
+      {
+        rank: 2,
+        user_id: USER_ID,
+        display_name: "Ana",
+        is_me: true,
+        sessions: 3,
+        records: 2,
+        last_session_at: "2026-12-07T10:00:00.000Z",
+      },
+      {
+        rank: 3,
+        user_id: OTHER_ID,
+        display_name: "Ben",
+        is_me: false,
+        sessions: 0,
+        records: 0,
+        last_session_at: null,
+      },
+    ]);
+    // counts and times only: nothing about a weight ever leaves this route
+    expect(JSON.stringify(res.body)).not.toMatch(/weight|reps|e1rm|kg|joined_at/);
+  });
+
+  it("answers 404 to someone outside the squad and 400 to a malformed id", async () => {
+    vi.mocked(repo.leaderboardRows).mockResolvedValueOnce(null);
+    const gone = await request(app)
+      .get(`/squads/${SQUAD_ID}/leaderboard`)
+      .set("Authorization", auth);
+    expect(gone.status).toBe(404);
+    expect(gone.body).toEqual({ error: "no squad with that id" });
+    expect(repo.leaderboardRows).toHaveBeenCalledTimes(1);
+    const bad = await request(app).get("/squads/not-a-uuid/leaderboard").set("Authorization", auth);
+    expect(bad.status).toBe(400);
+    expect(bad.body).toEqual({ error: "bad squad id" });
+    // the bad id never reached the database
+    expect(repo.leaderboardRows).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a squad, and 404s when there was nothing to leave", async () => {
