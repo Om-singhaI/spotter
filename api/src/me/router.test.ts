@@ -123,6 +123,18 @@ describe("PATCH /me", () => {
     expect(updateWeightUnit).not.toHaveBeenCalled();
   });
 
+  it("rejects a request with no unit in it", async () => {
+    const t = await token({ email: "ben@example.com" });
+    for (const body of [undefined, {}, { weight_unit: null }, { weight_unit: "KG" }]) {
+      const req = request(app).patch("/me").set("Authorization", `Bearer ${t}`);
+      const res = await (body === undefined ? req : req.send(body));
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "bad weight unit" });
+    }
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(updateWeightUnit).not.toHaveBeenCalled();
+  });
+
   it("saves the unit only for the authenticated user", async () => {
     const t = await token({ email: "ben@example.com" });
     const res = await request(app)
