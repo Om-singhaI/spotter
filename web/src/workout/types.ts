@@ -4,6 +4,7 @@ export type WorkoutSet = {
   id: string;
   exercise_id: string;
   exercise_name: string;
+  exercise_equipment?: string | null;
   weight_kg: number;
   reps: number;
   rpe: number | null;
@@ -15,7 +16,7 @@ export type WorkoutSet = {
 
 export type CurrentWorkout = { workout: Workout | null; sets: WorkoutSet[] };
 
-export type ExercisePick = { id: string; name: string };
+export type ExercisePick = { id: string; name: string; equipment?: string | null };
 
 // Sets grouped by exercise in the order the exercises first appeared in the workout.
 export function groupByExercise(
@@ -27,11 +28,19 @@ export function groupByExercise(
     if (g) g.sets.push(s);
     else
       groups.set(s.exercise_id, {
-        exercise: { id: s.exercise_id, name: s.exercise_name },
+        exercise: { id: s.exercise_id, name: s.exercise_name, equipment: s.exercise_equipment },
         sets: [s],
       });
   }
   return [...groups.values()];
+}
+
+// A lift gets the plate line when the library says it is done with a barbell. The name is
+// asked only when the equipment is not known: a custom lift, or a set from an API that did
+// not send it yet. An E-Z bar or a machine is not a 45 lb bar, so neither counts.
+export function usesBarbell(exercise: ExercisePick): boolean {
+  if (exercise.equipment) return exercise.equipment.trim().toLowerCase() === "barbell";
+  return /\bbarbell\b/i.test(exercise.name);
 }
 
 export type Best = {

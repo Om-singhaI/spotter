@@ -7,6 +7,7 @@ export type WorkoutSet = {
   id: string;
   exercise_id: string;
   exercise_name: string;
+  exercise_equipment: string | null;
   weight_kg: number;
   reps: number;
   rpe: number | null;
@@ -38,14 +39,15 @@ type Db = typeof sql | TransactionSql;
 // One shape for every set the API returns, with the records it earned attached.
 function setRows(db: Db, where: ReturnType<typeof sql>) {
   return db<WorkoutSet[]>`
-    select s.id, s.exercise_id, e.name as exercise_name, s.weight_kg::float8 as weight_kg,
+    select s.id, s.exercise_id, e.name as exercise_name, e.equipment as exercise_equipment,
+           s.weight_kg::float8 as weight_kg,
            s.reps, s.rpe::float8 as rpe, s.is_warmup, s.e1rm_kg::float8 as e1rm_kg, s.performed_at,
            coalesce(array_agg(r.kind order by r.kind) filter (where r.kind is not null), '{}') as records
     from public.workout_sets s
     join public.exercises e on e.id = s.exercise_id
     left join public.personal_records r on r.set_id = s.id
     where ${where}
-    group by s.id, e.name
+    group by s.id, e.name, e.equipment
     order by s.performed_at, s.id
   `;
 }
