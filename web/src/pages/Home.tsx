@@ -203,8 +203,17 @@ function Dashboard() {
         )}
       </Section>
 
-      <Section title="Library">
+      <Section title="Logbook">
         <ul className="rows">
+          <li>
+            <Link to="/history" className="row-tap">
+              <span className="font-medium">Workout history</span>
+              <span className="sec flex flex-none items-center gap-1">
+                Past sessions
+                <ChevronRight size={16} strokeWidth={2} aria-hidden="true" />
+              </span>
+            </Link>
+          </li>
           <li>
             <Link to="/exercises" className="row-tap">
               <span className="font-medium">Exercise library</span>
