@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiPost } from "../lib/api";
 import type { Unit } from "../lib/units";
-import { formatWeight } from "../lib/units";
+import { formatLifted } from "../lib/units";
 import ExercisePanel from "../workout/ExercisePanel";
 import ExercisePicker from "../workout/ExercisePicker";
 import {
@@ -16,6 +16,13 @@ type Me = { weight_unit: Unit };
 type Summary = { exercises: number; sets: number; records: number; discarded: boolean };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// The heaviest working set of an exercise today. Warmups are left out here as they are for
+// records and charts, and a bodyweight set has no weight to call a best.
+function bestWeight(sets: WorkoutSet[]): number | null {
+  const loaded = sets.filter((s) => !s.is_warmup && s.weight_kg > 0);
+  return loaded.length > 0 ? Math.max(...loaded.map((s) => s.weight_kg)) : null;
+}
 
 export default function WorkoutPage() {
   // null until the profile answers, so a kg lifter never sees or logs in pounds
@@ -181,7 +188,8 @@ export default function WorkoutPage() {
                   <span className="font-semibold">{g.exercise.name}</span>
                   <span className="text-sm text-zinc-400">
                     {plural(g.sets.length, "set")}
-                    {` · best ${formatWeight(Math.max(...g.sets.map((s) => s.weight_kg)), unit)}`}
+                    {bestWeight(g.sets) !== null &&
+                      ` · best ${formatLifted(bestWeight(g.sets)!, unit)}`}
                   </span>
                 </button>
               </li>
