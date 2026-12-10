@@ -100,21 +100,20 @@ describe("GET /me", () => {
 
 describe("GET /me/stats", () => {
   const INDY = "America/Indiana/Indianapolis";
+  const lifted = {
+    timezone: INDY,
+    today: "2026-12-09",
+    days: [
+      { day: "2026-12-08", sessions: 2 },
+      { day: "2026-12-06", sessions: 1 },
+      { day: "2026-11-27", sessions: 1 },
+    ],
+  };
   let auth = "";
 
   beforeEach(async () => {
     vi.mocked(saveTimezone).mockClear().mockResolvedValue(true);
-    vi.mocked(sessionDays)
-      .mockClear()
-      .mockResolvedValue({
-        timezone: INDY,
-        today: "2026-12-09",
-        days: [
-          { day: "2026-12-08", sessions: 2 },
-          { day: "2026-12-06", sessions: 1 },
-          { day: "2026-11-27", sessions: 1 },
-        ],
-      });
+    vi.mocked(sessionDays).mockClear().mockResolvedValue(lifted);
     const t = await token({ email: "ben@example.com", user_metadata: { display_name: "Ben" } });
     auth = `Bearer ${t}`;
   });
@@ -127,6 +126,18 @@ describe("GET /me/stats", () => {
   });
 
   it("saves the browser's zone, then answers with this week and the streak", async () => {
+    // A slow save: the days must not be read until the zone they are cut by is stored.
+    let saved = false;
+    let savedBeforeRead = false;
+    vi.mocked(saveTimezone).mockImplementation(async () => {
+      await new Promise((done) => setTimeout(done, 5));
+      saved = true;
+      return true;
+    });
+    vi.mocked(sessionDays).mockImplementation(async () => {
+      savedBeforeRead = saved;
+      return lifted;
+    });
     const res = await request(app).get("/me/stats").query({ tz: INDY }).set("Authorization", auth);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -139,10 +150,7 @@ describe("GET /me/stats", () => {
     expect(saveTimezone).toHaveBeenCalledTimes(1);
     expect(saveTimezone).toHaveBeenCalledWith(USER_ID, "Ben", INDY);
     expect(sessionDays).toHaveBeenCalledWith(USER_ID);
-    // the zone has to be stored before the days are cut by it
-    expect(vi.mocked(saveTimezone).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(sessionDays).mock.invocationCallOrder[0],
-    );
+    expect(savedBeforeRead).toBe(true);
   });
 
   it("uses the zone already stored when the browser sends none", async () => {
