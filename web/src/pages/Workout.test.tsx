@@ -527,6 +527,9 @@ describe("plate line", () => {
     expect(within(plates).getByText("No plates, just the bar.")).toBeInTheDocument();
     fireEvent.change(weight, { target: { value: "30" } });
     expect(within(plates).getByText("Lighter than the 45 lb bar.")).toBeInTheDocument();
+    // past the 5000 the calculator stops at
+    fireEvent.change(weight, { target: { value: "6000" } });
+    expect(within(plates).getByText("Cannot work out plates for that weight.")).toBeInTheDocument();
   });
 
   it("goes by the library's equipment, not the name, and gives the nearest load", async () => {
