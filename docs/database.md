@@ -10,7 +10,7 @@ Shape: seven tables, one trigger function (set_updated_at), two helper functions
 
 ### profiles
 
-One row per user, keyed by the same uuid as auth.users. The API upserts the row on the first authenticated request (insert on conflict do nothing), so there is no auth trigger to maintain. display_name is what squad mates see. weight_unit (kg or lb, default lb) is only the display preference; every stored weight is kilograms. timezone is an IANA zone name that the API sets from the browser; streaks count sessions per local week, and a check constraint rejects an unknown zone name on write so a typo cannot break the streak query later. share_numbers (default false) is the privacy opt in: while it is false, squad mates can see that a record happened but never the weight or the reps.
+One row per user, keyed by the same uuid as auth.users. The API upserts the row on the first authenticated request (insert on conflict do nothing), so there is no auth trigger to maintain. display_name is what squad mates see. weight_unit (kg or lb, default lb) is only the display preference; every stored weight is kilograms. timezone is an IANA zone name. The web app sends the browser's zone with GET /me/stats (the tz query parameter) and the API stores it here when it differs; streaks count sessions per local week, and a check constraint rejects an unknown zone name on write so a typo cannot break the streak query later. share_numbers (default false) is the privacy opt in: while it is false, squad mates can see that a record happened but never the weight or the reps.
 
 ### exercises
 
@@ -65,7 +65,7 @@ The two helpers, is_squad_member(squad) and is_squad_mate(user), are security de
 
 Supabase's default privileges hand anon, authenticated and service_role full access to every new table and function in public. Spotter has no logged out reads, so anon is revoked from every table and from the two helpers. Default privileges for anon are also revoked, so tables added in later migrations start with no anon access; they still need RLS enabled and their own policies. authenticated keeps select, insert, update and delete on every table, narrowed by the policies above, with one exception: on squads it has column level insert (name, created_by) and update (name) only, so a client can never write join_code and cannot probe for codes by writing one and reading the unique violation. service_role keeps everything, as Supabase expects, but the Express API does not use it.
 
-## The three queries
+## The queries
 
 The API runs each of these as a prepared statement and the smoke test prepares them under the same names and runs the text below verbatim, so change a query here and in the API together.
 
@@ -168,6 +168,44 @@ from members m
 left join session_counts c on c.user_id = m.user_id
 left join best b on b.user_id = m.user_id
 order by sessions desc, improvement_pct desc nulls last, m.display_name;
+```
+
+### Streaks
+
+GET /me/stats answers with the sessions in the current week and the streak of weeks in a row with at least one session. A session is a workout whose finished_at is not null and that has at least one set, the same thing the leaderboard counts. Warmup sets count toward having a set, and an open workout is not a session until Finish is tapped. A session happened at the time of its first set, min(workout_sets.performed_at), never started_at and never finished_at, so a workout left open and trained days later counts for the week it was trained. Its local day is (lifted_at at time zone profiles.timezone)::date, in the lifter's own zone, and today is (now() at time zone profiles.timezone)::date, the database clock. profiles.timezone is written only by this route, from the browser's tz, and is America/New_York until then. A week is Monday 00:00 through Sunday 24:00 in profiles.timezone. The streak is the weeks in a row with at least one session, counted back from this week when it has a session and otherwise from last week, so a week with no session yet does not break the streak until it is over, and it is 0 only when neither week has one. Only the current streak is counted and nothing is stored. The query only turns instants into local days, which leave the API as YYYY-MM-DD strings and never as Date objects. No SQL truncates to a week: the week math is weekStart and weekStats in api/src/me/weeks.ts, where the unit tests can reach it. The smoke test does not run this query.
+
+```sql
+-- prepare session_days(uuid)
+-- $1 user_id
+with zone as (
+  select coalesce(
+    (select p.timezone from public.profiles p where p.id = $1),
+    'America/New_York'
+  ) as tz
+),
+sessions as (
+  select w.id, min(s.performed_at) as lifted_at
+  from public.workouts w
+  join public.workout_sets s on s.workout_id = w.id
+  where w.user_id = $1
+    and w.finished_at is not null
+  group by w.id
+),
+days as (
+  select (x.lifted_at at time zone z.tz)::date as day, count(*)::int as sessions
+  from sessions x
+  cross join zone z
+  group by 1
+)
+select z.tz as timezone,
+       to_char(now() at time zone z.tz, 'YYYY-MM-DD') as today,
+       coalesce(
+         (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'sessions', d.sessions)
+                          order by d.day desc)
+          from days d),
+         '[]'::json
+       ) as days
+from zone z;
 ```
 
 ## Diagram

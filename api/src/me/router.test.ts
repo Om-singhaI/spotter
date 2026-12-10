@@ -9,10 +9,12 @@ vi.mock("./repo.js", () => ({
     weight_unit: "lb",
     share_numbers: false,
   })),
+  saveTimezone: vi.fn(async () => true),
+  sessionDays: vi.fn(),
 }));
 
 import { app } from "../app.js";
-import { ensureProfile } from "./repo.js";
+import { ensureProfile, saveTimezone, sessionDays } from "./repo.js";
 
 const secret = new TextEncoder().encode("test-secret-that-is-at-least-32-characters-long");
 const USER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -94,4 +96,140 @@ describe("GET /me", () => {
     expect(ensureProfile).toHaveBeenLastCalledWith(USER_ID, "\u{1F4AA}".repeat(40));
   });
   void exportJWK;
+});
+
+describe("GET /me/stats", () => {
+  const INDY = "America/Indiana/Indianapolis";
+  let auth = "";
+
+  beforeEach(async () => {
+    vi.mocked(saveTimezone).mockClear().mockResolvedValue(true);
+    vi.mocked(sessionDays)
+      .mockClear()
+      .mockResolvedValue({
+        timezone: INDY,
+        today: "2026-12-09",
+        days: [
+          { day: "2026-12-08", sessions: 2 },
+          { day: "2026-12-06", sessions: 1 },
+          { day: "2026-11-27", sessions: 1 },
+        ],
+      });
+    const t = await token({ email: "ben@example.com", user_metadata: { display_name: "Ben" } });
+    auth = `Bearer ${t}`;
+  });
+
+  it("needs a token", async () => {
+    const res = await request(app).get("/me/stats").query({ tz: INDY });
+    expect(res.status).toBe(401);
+    expect(saveTimezone).not.toHaveBeenCalled();
+    expect(sessionDays).not.toHaveBeenCalled();
+  });
+
+  it("saves the browser's zone, then answers with this week and the streak", async () => {
+    const res = await request(app).get("/me/stats").query({ tz: INDY }).set("Authorization", auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      timezone: INDY,
+      week_start: "2026-12-07",
+      week_end: "2026-12-13",
+      sessions_this_week: 2,
+      streak_weeks: 3,
+    });
+    expect(saveTimezone).toHaveBeenCalledTimes(1);
+    expect(saveTimezone).toHaveBeenCalledWith(USER_ID, "Ben", INDY);
+    expect(sessionDays).toHaveBeenCalledWith(USER_ID);
+    // the zone has to be stored before the days are cut by it
+    expect(vi.mocked(saveTimezone).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(sessionDays).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("uses the zone already stored when the browser sends none", async () => {
+    const res = await request(app).get("/me/stats").set("Authorization", auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ timezone: INDY, sessions_this_week: 2, streak_weeks: 3 });
+    expect(saveTimezone).not.toHaveBeenCalled();
+  });
+
+  it("answers zeros for a lifter with no sessions", async () => {
+    vi.mocked(sessionDays).mockResolvedValue({
+      timezone: "America/New_York",
+      today: "2026-12-09",
+      days: [],
+    });
+    const res = await request(app).get("/me/stats").set("Authorization", auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      timezone: "America/New_York",
+      week_start: "2026-12-07",
+      week_end: "2026-12-13",
+      sessions_this_week: 0,
+      streak_weeks: 0,
+    });
+  });
+
+  it("refuses a tz that is not shaped like a zone name", async () => {
+    const bad = [
+      "+05:30",
+      "EST",
+      "EST5EDT",
+      "America/New York",
+      "../etc/passwd",
+      "America/Chicago;drop",
+      "",
+      // a name with nothing odd in it but its length
+      `America/${"A".repeat(62)}`,
+      // Postgres would read these three as fixed offsets, not as zones
+      "Abc/Def+5",
+      "Abc/Def5",
+      "Abc/Def-5",
+      // past the ends of the real Etc zones, the same trap
+      "Etc/GMT+13",
+      "Etc/GMT-15",
+      "Etc/GMT+99",
+    ];
+    for (const tz of bad) {
+      const res = await request(app).get("/me/stats").query({ tz }).set("Authorization", auth);
+      expect(res.status, tz).toBe(400);
+      expect(res.body).toEqual({ error: "bad time zone" });
+    }
+    const twice = await request(app)
+      .get("/me/stats")
+      .query("tz=America%2FChicago&tz=UTC")
+      .set("Authorization", auth);
+    expect(twice.status).toBe(400);
+    // a plus sign that was not encoded arrives as a space
+    const raw = await request(app).get("/me/stats?tz=Etc/GMT+5").set("Authorization", auth);
+    expect(raw.status).toBe(400);
+    expect(saveTimezone).not.toHaveBeenCalled();
+    expect(sessionDays).not.toHaveBeenCalled();
+  });
+
+  it("passes a real zone name through unchanged, plus sign and hyphens included", async () => {
+    const good = [
+      "UTC",
+      "Etc/GMT+5",
+      "Etc/GMT-14",
+      "America/Argentina/Buenos_Aires",
+      "America/Port-au-Prince",
+    ];
+    for (const tz of good) {
+      const res = await request(app).get("/me/stats").query({ tz }).set("Authorization", auth);
+      expect(res.status, tz).toBe(200);
+      expect(saveTimezone).toHaveBeenLastCalledWith(USER_ID, "Ben", tz);
+    }
+    expect(saveTimezone).toHaveBeenCalledTimes(good.length);
+  });
+
+  it("still answers when Postgres does not know the zone, with the zone it used", async () => {
+    vi.mocked(saveTimezone).mockResolvedValue(false);
+    const res = await request(app)
+      .get("/me/stats")
+      .query({ tz: "Mars/Olympus_Mons" })
+      .set("Authorization", auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ timezone: INDY, week_start: "2026-12-07", streak_weeks: 3 });
+    expect(saveTimezone).toHaveBeenCalledWith(USER_ID, "Ben", "Mars/Olympus_Mons");
+  });
 });
