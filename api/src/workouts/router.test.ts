@@ -169,6 +169,7 @@ describe("workout history", () => {
         id: "22222222-2222-4222-8222-222222222222",
         exercise_id: "Barbell_Squat",
         exercise_name: "Barbell Squat",
+        exercise_equipment: "barbell",
         weight_kg: 100,
         reps: 5,
         rpe: null,
@@ -208,6 +209,7 @@ describe("sets", () => {
       id: "22222222-2222-4222-8222-222222222222",
       exercise_id: "Barbell_Squat",
       exercise_name: "Barbell Squat",
+      exercise_equipment: "barbell",
       weight_kg: 61.235,
       reps: 8,
       rpe: null,
@@ -228,6 +230,8 @@ describe("sets", () => {
       isWarmup: false,
     });
     expect(res.body.set.exercise_name).toBe("Barbell Squat");
+    // the web app decides from this whether to show the plate line
+    expect(res.body.set.exercise_equipment).toBe("barbell");
     expect(res.body.set.records).toEqual(["max_e1rm", "max_weight"]);
   });
 

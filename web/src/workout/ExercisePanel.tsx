@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link } from "react-router-dom";
 import { ArrowUp, Check } from "lucide-react";
 import { apiDelete, apiGet, apiPost } from "../lib/api";
+import { defaultPlateSettings } from "../lib/plateSettings";
 import { formatLifted, formatWeight, liftedFromKg, type Unit } from "../lib/units";
 import Page from "../ui/Page";
 import Stepper from "../ui/Stepper";
+import BarbellPreview from "./BarbellPreview";
 import { rowGrid, SetIndex, SetMarks, SetText } from "./SetLine";
-import { recordLabels, type Best, type ExercisePick, type WorkoutSet } from "./types";
+import { recordLabels, usesBarbell, type Best, type ExercisePick, type WorkoutSet } from "./types";
 
 type Props = {
   workoutId: string;
@@ -139,6 +141,9 @@ export default function ExercisePanel({
       setConfirming(null);
     }
   }
+
+  // a 45 lb bar with pound plates or a 20 kg bar with kilogram plates, by the lifter's unit
+  const plateSettings = usesBarbell(exercise) ? defaultPlateSettings(unit) : null;
 
   const todayBest = sets
     .filter((s) => !s.is_warmup && s.weight_kg > 0)
@@ -289,6 +294,9 @@ export default function ExercisePanel({
             onChange={setReps}
           />
         </div>
+        {plateSettings && (
+          <BarbellPreview weightInput={weight} unit={unit} settings={plateSettings} />
+        )}
         <label className="sec mt-2 flex min-h-11 items-center gap-2.5">
           <input
             type="checkbox"
