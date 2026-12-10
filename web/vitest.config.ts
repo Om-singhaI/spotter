@@ -8,7 +8,7 @@ export default mergeConfig(
       name: "web",
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
-      include: ["src/**/*.test.tsx"],
+      include: ["src/**/*.test.{ts,tsx}"],
     },
   }),
 );

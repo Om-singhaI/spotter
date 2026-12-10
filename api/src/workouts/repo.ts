@@ -25,6 +25,14 @@ export type Best = {
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
+// Two sets that tie in pounds can land a gram or two apart once each weight is rounded to
+// kilograms and each estimate to three decimals: 200 lb x 5 stores 105.838 and 175 lb x 10
+// stores 105.839, though both are 233.33 lb. Checked over every half pound weight to 700 lb
+// and every quarter kilo to 320 kg at 1 to 30 reps: equal estimates are never stored more
+// than 0.002 kg apart and different ones never less than 0.005 kg apart. So an estimate has
+// to clear the old best by more than this to count as a new one.
+export const E1RM_NOISE_KG = 0.003;
+
 type Db = typeof sql | TransactionSql;
 
 // One shape for every set the API returns, with the records it earned attached.
@@ -185,7 +193,8 @@ async function recordCheck(
     select n.user_id, n.exercise_id, n.id, k.kind, n.performed_at
     from n, b, k
     where (k.kind = 'max_weight' and n.weight_kg > 0 and (b.max_weight is null or n.weight_kg > b.max_weight))
-       or (k.kind = 'max_e1rm' and n.weight_kg > 0 and (b.max_e1rm is null or n.e1rm_kg > b.max_e1rm))
+       or (k.kind = 'max_e1rm' and n.weight_kg > 0
+           and (b.max_e1rm is null or n.e1rm_kg > b.max_e1rm + ${E1RM_NOISE_KG}::numeric))
        or (k.kind = 'max_reps_at_weight' and n.reps > b.reps_at_weight)
     on conflict (set_id, kind) do nothing
     returning kind
@@ -282,7 +291,9 @@ export function ghostRow(
   );
 }
 
-// All time bests for an exercise from non warmup sets, and the set behind the estimate.
+// All time bests for an exercise from non warmup sets, and the set behind the estimate:
+// the first one to reach it, which is the set that holds the record. A later set that only
+// matches it, or edges it by rounding noise, does not take its place.
 export async function best(userId: string, exerciseId: string): Promise<Best | null> {
   const [row] = await sql<
     {
@@ -293,15 +304,19 @@ export async function best(userId: string, exerciseId: string): Promise<Best | n
       performed_at: Date;
     }[]
   >`
-    select
-      (select max(e1rm_kg)::float8 from public.workout_sets
-        where user_id = ${userId} and exercise_id = ${exerciseId} and not is_warmup and weight_kg > 0) as best_e1rm_kg,
-      (select max(weight_kg)::float8 from public.workout_sets
-        where user_id = ${userId} and exercise_id = ${exerciseId} and not is_warmup and weight_kg > 0) as best_weight_kg,
-      s.weight_kg::float8 as weight_kg, s.reps, s.performed_at
-    from public.workout_sets s
-    where s.user_id = ${userId} and s.exercise_id = ${exerciseId} and not s.is_warmup and s.weight_kg > 0
-    order by s.e1rm_kg desc, s.performed_at
+    with mine as (
+      select weight_kg, reps, e1rm_kg, performed_at
+      from public.workout_sets
+      where user_id = ${userId} and exercise_id = ${exerciseId} and not is_warmup and weight_kg > 0
+    ),
+    top as (
+      select max(e1rm_kg) as e1rm, max(weight_kg) as weight from mine
+    )
+    select top.e1rm::float8 as best_e1rm_kg, top.weight::float8 as best_weight_kg,
+           s.weight_kg::float8 as weight_kg, s.reps, s.performed_at
+    from mine s, top
+    where s.e1rm_kg >= top.e1rm - ${E1RM_NOISE_KG}::numeric
+    order by s.performed_at
     limit 1
   `;
   if (!row) return null;
@@ -310,4 +325,12 @@ export async function best(userId: string, exerciseId: string): Promise<Best | n
     best_weight_kg: row.best_weight_kg,
     best_set: { weight_kg: row.weight_kg, reps: row.reps, performed_at: row.performed_at },
   };
+}
+
+// Full rebuild of one exercise's records, for seeds and admin repair.
+export function rebuildRecords(userId: string, exerciseId: string): Promise<void> {
+  return sql.begin(async (tx) => {
+    await lockRecords(tx, userId, exerciseId);
+    await recomputeRecords(tx, userId, exerciseId, new Date(0));
+  });
 }

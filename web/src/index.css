@@ -1,1 +1,360 @@
 @import "tailwindcss";
+
+/* Spotter's look is "Logbook": warm paper, near black ink, ruled lines instead of cards,
+   numbers in a tabular mono, and one red kept for the primary action and personal record
+   marks. docs/design.md is the guide; this file is the source of truth for the values. */
+@theme {
+  --font-sans:
+    "Schibsted Grotesk Variable", "Schibsted Grotesk", -apple-system, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-page: #e6e1d8; /* the desk around the sheet on wide screens */
+  --color-paper: #f7f3ec; /* every screen's background */
+  --color-paper-2: #efe9df; /* pressed and selected fills */
+  --color-ink: #1b1916; /* text, solid rules, the active tab */
+  --color-ink-2: #4f4a43; /* secondary text */
+  --color-muted: #6f685d; /* captions and quiet controls; 5:1 on paper */
+  --color-ghost: #a59d91; /* decoration only, never text that must be read */
+  --color-rule: #d9d1c4; /* hairlines between rows */
+  --color-rule-2: #c3bbad; /* decorative borders */
+  --color-line: #8a8276; /* borders that mark a control; 3:1 on paper */
+  --color-accent: #c4302b; /* the primary action and record marks, nothing else */
+  --color-accent-deep: #a32620;
+  --color-good: #2f6b3a;
+  --color-warn: #8a5a00;
+}
+
+/* Transitional. Pages written before the tokens used Tailwind's dark zinc scale; these
+   overrides land those classes on the paper palette so an older page never shows up as a
+   black slab. New code uses the tokens above. Delete this block once nothing says zinc. */
+@theme {
+  --color-zinc-950: #f7f3ec;
+  --color-zinc-900: #efe9df;
+  --color-zinc-800: #e6e1d8;
+  --color-zinc-700: #c3bbad;
+  --color-zinc-600: #8a8276;
+  --color-zinc-500: #6f685d;
+  --color-zinc-400: #4f4a43;
+  --color-zinc-300: #33302b;
+  --color-zinc-200: #26231f;
+  --color-zinc-100: #1b1916;
+  --color-red-600: #c4302b;
+  --color-red-400: #b3261e;
+  --color-red-300: #a32620;
+  --color-green-400: #2f6b3a;
+  --color-amber-300: #8a5a00;
+}
+
+@layer base {
+  html {
+    background: var(--color-page);
+    color: var(--color-ink);
+    /* keep a focused control clear of the pinned tab bar when the page scrolls to it */
+    scroll-padding-bottom: 5rem;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled),
+  [role="tab"] {
+    cursor: pointer;
+  }
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  /* legacy filled buttons keep readable text while their page waits for the tokens */
+  .bg-red-600 {
+    color: #fff;
+  }
+}
+
+@layer components {
+  /* ---- type ---- */
+  .cap {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+  .display {
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--color-ink);
+  }
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .num-xl {
+    font-family: var(--font-mono);
+    font-size: 40px;
+    line-height: 44px;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    color: var(--color-ink);
+  }
+  .sec {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--color-ink-2);
+  }
+  .link {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .alert {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--color-accent);
+  }
+
+  /* ---- structure: a caption on a solid ink rule, then hairline rows ---- */
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    min-height: 28px;
+    border-bottom: 1px solid var(--color-ink);
+  }
+  .rows {
+    list-style: none;
+  }
+  .rows > li,
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--color-rule);
+  }
+  /* a whole row that is a link or a button */
+  .row-tap {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-height: 48px;
+    text-align: left;
+  }
+  .row-tap:active {
+    background: var(--color-paper-2);
+  }
+
+  /* ---- controls ---- */
+  .btn-primary {
+    display: flex;
+    width: 100%;
+    height: 52px;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border-radius: 6px;
+    background: var(--color-accent);
+    color: #fff;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+  .btn-primary:active {
+    background: var(--color-accent-deep);
+  }
+  .btn-primary:disabled {
+    opacity: 0.55;
+  }
+  .btn-outline {
+    display: inline-flex;
+    height: 44px;
+    min-width: 44px;
+    padding: 0 14px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid var(--color-ink);
+    border-radius: 6px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--color-ink);
+    white-space: nowrap;
+  }
+  .btn-outline:active {
+    background: var(--color-paper-2);
+  }
+  .btn-outline:disabled {
+    opacity: 0.55;
+  }
+  /* armed state of a two tap confirm (finish, leave, remove) */
+  .btn-outline.is-armed,
+  .btn-quiet.is-armed {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+  .btn-quiet {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px;
+    margin-left: -10px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+  .btn-quiet:disabled {
+    opacity: 0.55;
+  }
+  .stepper-btn {
+    display: flex;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    color: var(--color-ink);
+  }
+  .stepper-btn:active {
+    background: var(--color-paper-2);
+  }
+  .field {
+    display: block;
+    width: 100%;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--color-ink);
+    border-radius: 0;
+    background: transparent;
+    /* a field often sits inside its cap label, so undo what it would inherit */
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--color-ink);
+    outline: none;
+  }
+  /* a number or a code typed on the line stays mono */
+  .field.num {
+    font-family: var(--font-mono);
+  }
+  .stepper-input {
+    outline: none;
+  }
+  /* the thicker rule is a shadow, which forced colors drops: fall back to an outline */
+  @media (forced-colors: active) {
+    .field:focus-visible,
+    .stepper-input:focus-visible {
+      outline: 2px solid CanvasText;
+      outline-offset: 2px;
+    }
+  }
+  .field::placeholder {
+    color: var(--color-muted);
+  }
+  .field:focus-visible {
+    outline: none;
+    box-shadow: 0 1px 0 var(--color-ink);
+  }
+  .chip {
+    display: inline-flex;
+    flex: none;
+    min-height: 44px;
+    align-items: center;
+    padding: 0 14px;
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--color-ink-2);
+    white-space: nowrap;
+  }
+  .chip[aria-selected="true"],
+  .chip.is-on {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+
+  /* ---- small marks ---- */
+  .pr {
+    display: inline-block;
+    padding: 1px 4px 0;
+    border: 1px solid var(--color-accent);
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--color-accent);
+  }
+  /* a record from an earlier session: the same mark in the colour of the past */
+  .pr.is-past {
+    border-color: var(--color-line);
+    color: var(--color-muted);
+  }
+  .tag {
+    display: inline-block;
+    padding: 1px 5px 0;
+    border: 1px solid var(--color-rule-2);
+    border-radius: 3px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 14px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+  .av {
+    display: flex;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-rule-2);
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+}

@@ -10,6 +10,20 @@ describe("GET /health", () => {
   });
 });
 
+describe("caching", () => {
+  it("tells proxies and browsers not to keep any answer", async () => {
+    const health = await request(app).get("/health");
+    expect(health.headers["cache-control"]).toBe("no-store");
+    const missing = await request(app).get("/nope");
+    expect(missing.headers["cache-control"]).toBe("no-store");
+    const broken = await request(app)
+      .post("/workouts")
+      .set("Content-Type", "application/json")
+      .send("{");
+    expect(broken.headers["cache-control"]).toBe("no-store");
+  });
+});
+
 describe("unknown routes", () => {
   it("return 404", async () => {
     const res = await request(app).get("/nope");
