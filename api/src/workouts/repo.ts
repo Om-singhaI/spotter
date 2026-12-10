@@ -234,9 +234,9 @@ export async function addSet(userId: string, workoutId: string, set: NewSet): Pr
   });
 }
 
-// Only sets in the open workout can be removed, so a finished session never ends up
-// empty. Records for the exercise are then rebuilt from the deleted set's time onward,
-// since only later sets can have been measured against it.
+// A set can be removed only while its workout is open. Records for the exercise are then
+// rebuilt from the deleted set's time onward, since only later sets can have been measured
+// against it.
 export async function deleteSet(userId: string, setId: string): Promise<boolean> {
   return sql.begin(async (tx) => {
     const rows = await tx<{ exercise_id: string; performed_at: Date; is_warmup: boolean }[]>`

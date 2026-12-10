@@ -308,7 +308,7 @@ describe("This week on Home", () => {
 
   it("leaves the section empty under the shared alert when the numbers cannot load", async () => {
     let fail = true;
-    mockApi({
+    const api = mockApi({
       ...base,
       "GET /me/stats": () => {
         if (fail) throw new Error("down");
@@ -318,6 +318,8 @@ describe("This week on Home", () => {
     renderAt("/", true);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load everything.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
+    // only a refused zone is asked a second time, not an outage
+    expect(api.calls.filter((call) => call === "GET /me/stats")).toHaveLength(1);
     expect(await screen.findByRole("list", { name: "Recent lifts" })).toBeInTheDocument();
     const week = screen.getByRole("region", { name: "This week" });
     expect(within(week).queryByText("Week streak")).toBeNull();
