@@ -178,33 +178,42 @@ if (squadName !== null) {
     );
     process.exit(1);
   }
-  for (const m of mates) {
-    for (const id of liftIds(m)) await rebuildRecords(m.id, id);
-  }
-  console.log(
-    `seeded ${workouts} workouts and ${sets} sets for ${mates.length} squad mates, records rebuilt`,
-  );
+  // The rest commits step by step, so a failure here leaves the mates in place with some of
+  // their records or the squad missing. Running the command again finishes it.
+  try {
+    for (const m of mates) {
+      for (const id of liftIds(m)) await rebuildRecords(m.id, id);
+    }
+    console.log(
+      `seeded ${workouts} workouts and ${sets} sets for ${mates.length} squad mates, records rebuilt`,
+    );
 
-  let [squad] = await sql<{ id: string; join_code: string }[]>`
-    select id, join_code from public.squads
-    where created_by = ${user.id} and name = ${squadName}
-    order by created_at limit 1
-  `;
-  // a fresh code can collide with another squad's, so draw again as the API does
-  for (let attempt = 0; !squad && attempt < 5; attempt++) {
-    const made = await createSquad(user.id, squadName, generateJoinCode());
-    if (made) squad = made;
-  }
-  if (!squad) {
-    console.error("no free join code after 5 tries; run the command again");
+    let [squad] = await sql<{ id: string; join_code: string }[]>`
+      select id, join_code from public.squads
+      where created_by = ${user.id} and name = ${squadName}
+      order by created_at limit 1
+    `;
+    // a fresh code can collide with another squad's, so draw again as the API does
+    for (let attempt = 0; !squad && attempt < 5; attempt++) {
+      const made = await createSquad(user.id, squadName, generateJoinCode());
+      if (made) squad = made;
+    }
+    if (!squad) {
+      console.error("no free join code after 5 tries; run the command again");
+      process.exit(1);
+    }
+    const members = mates.map((m) => ({
+      squad_id: squad.id,
+      user_id: m.id,
+      joined_at: historyStart(m, now),
+    }));
+    await sql`insert into public.squad_members ${sql(members)} on conflict do nothing`;
+    console.log(`squad "${squadName}" is ready, join code ${squad.join_code}`);
+  } catch (err) {
+    console.error(
+      `could not finish the squad (${(err as Error).message}); the mates were written but their records or the squad are incomplete, so run the same command again`,
+    );
     process.exit(1);
   }
-  const members = mates.map((m) => ({
-    squad_id: squad.id,
-    user_id: m.id,
-    joined_at: historyStart(m, now),
-  }));
-  await sql`insert into public.squad_members ${sql(members)} on conflict do nothing`;
-  console.log(`squad "${squadName}" is ready, join code ${squad.join_code}`);
 }
 await sql.end();
