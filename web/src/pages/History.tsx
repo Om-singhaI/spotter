@@ -50,7 +50,8 @@ export default function HistoryPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, WorkoutDetail>>({});
   const [loadingDetail, setLoadingDetail] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  // Kept per workout, so a slow request failing late cannot wipe another row's error.
+  const [detailErrors, setDetailErrors] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let active = true;
@@ -99,14 +100,17 @@ export default function HistoryPage() {
     }
   }
 
+  const markDetailError = (id: string, failed: boolean) =>
+    setDetailErrors((previous) => ({ ...previous, [id]: failed }));
+
   async function fetchDetail(id: string) {
-    setDetailError(null);
+    markDetailError(id, false);
     setLoadingDetail(id);
     try {
       const detail = await apiGet<WorkoutDetail>(`/workouts/${id}`);
       setDetails((previous) => ({ ...previous, [id]: detail }));
     } catch {
-      setDetailError(id);
+      markDetailError(id, true);
     } finally {
       setLoadingDetail((current) => (current === id ? null : current));
     }
@@ -195,7 +199,7 @@ export default function HistoryPage() {
                           Loading…
                         </p>
                       )}
-                      {detailError === entry.id && (
+                      {detailErrors[entry.id] && !detail && (
                         <p role="alert" className="alert py-2">
                           Could not load workout details.{" "}
                           <button

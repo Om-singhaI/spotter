@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthProvider";
 import App from "../App";
@@ -22,6 +22,19 @@ const second = {
   record_count: 0,
 };
 
+const squatSet = {
+  id: "set-1",
+  exercise_id: "Barbell_Squat",
+  exercise_name: "Barbell Squat",
+  weight_kg: 61.235,
+  reps: 8,
+  rpe: null,
+  is_warmup: false,
+  e1rm_kg: 77.564,
+  performed_at: "2026-10-19T10:05:00Z",
+  records: [],
+};
+
 function renderHistory() {
   state.session = fakeSession();
   return render(
@@ -33,9 +46,10 @@ function renderHistory() {
   );
 }
 
+// A handler may return a promise, to hold its answer back or to fail it later.
 function mockRequests(
   handleHistory: (url: string) => unknown,
-  handleDetail: () => unknown = () => ({ workout: first, sets: [] }),
+  handleDetail: (url: string) => unknown = () => ({ workout: first, sets: [] }),
   unit: "lb" | "kg" = "lb",
 ) {
   const requests: string[] = [];
@@ -44,13 +58,27 @@ function mockRequests(
     vi.fn(async (url: string) => {
       requests.push(url);
       if (url === "/api/me") return Response.json({ weight_unit: unit });
-      if (url.startsWith("/api/workouts/history")) return Response.json(handleHistory(url));
-      if (url.startsWith("/api/workouts/")) return Response.json(handleDetail());
+      if (url.startsWith("/api/workouts/history")) return Response.json(await handleHistory(url));
+      if (url.startsWith("/api/workouts/")) return Response.json(await handleDetail(url));
       return Response.json({ error: "not found" }, { status: 404 });
     }),
   );
   return requests;
 }
+
+// An answer the test gives when it chooses, so requests can finish out of order.
+function held() {
+  let answer!: (body: unknown) => void;
+  let fail!: () => void;
+  const promise = new Promise<unknown>((resolve, reject) => {
+    answer = resolve;
+    fail = () => reject(new Error("network failure"));
+  });
+  return { promise, answer, fail };
+}
+
+// Lets every pending promise callback run, the state updates they make included.
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -232,6 +260,7 @@ describe("Workout history", () => {
     fireEvent.click(within(list).getByRole("button", { name: /View/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load workout details.");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(await screen.findByText("Barbell Squat")).toBeInTheDocument();
     expect(detailAttempts).toBe(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -382,5 +411,52 @@ describe("Workout history", () => {
     // 78.199 kg is 172.4 lb; rounding it like a bar would say 172.5
     expect(await screen.findByText("172.4 lb × 5")).toBeInTheDocument();
     expect(screen.getByText("0 lb × 10")).toBeInTheDocument();
+  });
+
+  it("keeps the error and Retry on the open workout when an earlier request fails late", async () => {
+    const slow = held();
+    mockRequests(
+      () => ({ workouts: [first, second], has_more: false }),
+      (url) => {
+        if (url.endsWith(first.id)) return slow.promise;
+        throw new Error("network failure");
+      },
+    );
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    const [firstRow, secondRow] = within(list).getAllByRole("button");
+    fireEvent.click(firstRow);
+    expect(within(list).getByRole("status")).toHaveTextContent("Loading…");
+    fireEvent.click(secondRow);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load workout details.");
+    slow.fail();
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load workout details.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("shows no error over sets that loaded when an earlier request fails late", async () => {
+    const slow = held();
+    let asked = 0;
+    mockRequests(
+      () => ({ workouts: [first], has_more: false }),
+      () => {
+        asked++;
+        return asked === 1 ? slow.promise : { workout: first, sets: [squatSet] };
+      },
+    );
+    renderHistory();
+    const list = await screen.findByRole("list", { name: "Completed workouts" });
+    const row = within(list).getByRole("button");
+    // View, Hide, View: the second request answers while the first is still out
+    fireEvent.click(row);
+    fireEvent.click(row);
+    fireEvent.click(row);
+    expect(await screen.findByText("135 lb × 8")).toBeInTheDocument();
+    slow.fail();
+    await settle();
+    expect(asked).toBe(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("135 lb × 8")).toBeInTheDocument();
   });
 });
