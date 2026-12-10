@@ -15,15 +15,17 @@ insert into public.exercises (id, owner_id, name, category) values
   ('cccccccc-0000-4000-8000-00000000000c', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Band Row', 'strength')
 -- the seed may already have loaded the two library rows; keep whatever is there
 on conflict (id) do nothing;
--- Ana trained 10 days and 1 day ago, Ben 40 days and 2 days ago; every workout is finished
+-- Ana trained 10 days and 1 day ago, Ben 40 days and 2 days ago, and those four are finished.
+-- Ben also has a workout open right now, which is not a session until he finishes it.
 insert into public.workouts (id, user_id, started_at, finished_at) values
   ('a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '10 days', now() - interval '10 days' + interval '1 hour'),
   ('a2a2a2a2-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', now() - interval '1 day',   now() - interval '1 day'   + interval '1 hour'),
   ('b1b1b1b1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '40 days', now() - interval '40 days' + interval '1 hour'),
-  ('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '2 days',  now() - interval '2 days'  + interval '1 hour');
+  ('b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '2 days',  now() - interval '2 days'  + interval '1 hour'),
+  ('b3b3b3b3-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', now() - interval '1 hour',  null);
 -- Ana's first bench day has a flagged warmup at the working weight with more reps than her new
--- set, so a record check that ignores is_warmup fails below. Ben's bench e1rm goes from 96 to
--- 108, exactly 12.5 percent; his band row has no history from a month ago and must not count.
+-- set, so a record check that ignores is_warmup fails below. The set in Ben's open workout
+-- beats nothing he has lifted before, so it earns no record.
 insert into public.workout_sets (id, workout_id, user_id, exercise_id, weight_kg, reps, rpe, is_warmup, performed_at) values
   ('dddddddd-0000-4000-8000-000000000001', 'a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Barbell_Bench_Press_-_Medium_Grip',    100, 8,  null, true,  now() - interval '10 days' + interval '1 min'),
   ('dddddddd-0000-4000-8000-000000000002', 'a1a1a1a1-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Barbell_Bench_Press_-_Medium_Grip',    100, 5,  8,    false, now() - interval '10 days' + interval '5 min'),
@@ -32,7 +34,8 @@ insert into public.workout_sets (id, workout_id, user_id, exercise_id, weight_kg
   ('dddddddd-0000-4000-8000-000000000005', 'a2a2a2a2-0000-4000-8000-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Barbell_Bench_Press_-_Medium_Grip',    100, 7,  9,    false, now() - interval '1 day'   + interval '5 min'),
   ('dddddddd-0000-4000-8000-000000000011', 'b1b1b1b1-0000-4000-8000-000000000001', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Barbell_Bench_Press_-_Medium_Grip',    80,  6,  null, false, now() - interval '40 days' + interval '5 min'),
   ('dddddddd-0000-4000-8000-000000000012', 'b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Barbell_Bench_Press_-_Medium_Grip',    90,  6,  null, false, now() - interval '2 days'  + interval '5 min'),
-  ('dddddddd-0000-4000-8000-000000000013', 'b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-0000-4000-8000-00000000000c', 20,  12, null, false, now() - interval '2 days'  + interval '10 min');
+  ('dddddddd-0000-4000-8000-000000000013', 'b2b2b2b2-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-0000-4000-8000-00000000000c', 20,  12, null, false, now() - interval '2 days'  + interval '10 min'),
+  ('dddddddd-0000-4000-8000-000000000014', 'b3b3b3b3-0000-4000-8000-000000000003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Barbell_Bench_Press_-_Medium_Grip',    90,  5,  null, false, now() - interval '1 hour'  + interval '5 min');
 -- records the API would already hold: each first work set is a record of all three kinds and
 -- Ana's 105 x 1 only beat max_weight. Her newest set is checked below, not seeded.
 insert into public.personal_records (user_id, exercise_id, set_id, kind, achieved_at)
@@ -105,8 +108,9 @@ on conflict (set_id, kind) do nothing;
 -- 3. Leaderboard, as Ana asks for it. A session is a finished workout with at least one set,
 --    dated by its first set, and the window is each member's last 28 local days. Nothing here
 --    reads a weight. Expected: Ana 2 sessions and 4 record sets, Ben 1 session and 1 record
---    set because his workout 40 days ago is outside the window, Ana trained more recently,
---    and someone outside the squad gets no rows at all.
+--    set because his workout 40 days ago is outside the window and the one he has open is not
+--    a session yet. Ana's last session is the more recent one, because the set Ben logged
+--    an hour ago is in that open workout. Someone outside the squad gets no rows at all.
 prepare leaderboard(uuid, uuid) as
 with members as (
   select m.user_id, m.joined_at, p.display_name,
