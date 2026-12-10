@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
-import AuthForm, { inputClass } from "../auth/AuthForm";
+import AuthForm, { inlineLinkClass, inputClass } from "../auth/AuthForm";
 import { useAuth } from "../auth/AuthProvider";
 
 export default function Login() {
@@ -11,7 +11,8 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? "/account";
+  // back to where the guard caught you, otherwise Home
+  const from = (location.state as { from?: string } | null)?.from ?? "/";
   const { session } = useAuth();
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -38,13 +39,13 @@ export default function Login() {
       footer={
         <>
           New here?{" "}
-          <Link to="/signup" className="underline">
+          <Link to="/signup" className={inlineLinkClass}>
             Create an account
           </Link>
         </>
       }
     >
-      <label className="text-sm text-zinc-400">
+      <label className="cap block">
         Email
         <input
           type="email"
@@ -55,7 +56,7 @@ export default function Login() {
           className={inputClass}
         />
       </label>
-      <label className="text-sm text-zinc-400">
+      <label className="cap block">
         Password
         <input
           type="password"

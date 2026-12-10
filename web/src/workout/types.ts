@@ -50,3 +50,12 @@ export const RECORD_LABELS: Record<string, string> = {
 export function recordLabels(kinds: string[]): string {
   return kinds.map((k) => RECORD_LABELS[k] ?? k).join(", ");
 }
+
+// "6:10 pm" for a workout started today, "Oct 31, 11:14 pm" for one left open from an
+// earlier day, so an old session never reads as if it began this evening.
+export function startedLabel(iso: string, now: Date = new Date()): string {
+  const started = new Date(iso);
+  const time = started.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (started.toDateString() === now.toDateString()) return time;
+  return `${started.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}

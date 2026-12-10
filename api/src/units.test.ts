@@ -23,7 +23,12 @@ describe("units", () => {
     expect(estimateOneRepMaxKg(61.235, 8)).toBe(77.564);
     // a tie: 61.235 * 1.5 = 91.8525, which Postgres rounds up
     expect(estimateOneRepMaxKg(61.235, 15)).toBe(91.853);
-    expect(estimateOneRepMaxKg(100, 1)).toBe(103.333);
     expect(estimateOneRepMaxKg(0, 10)).toBe(0);
+  });
+  it("counts a single as the weight lifted", () => {
+    // 225 lb for one is stored as 102.058 kg, and that is the one rep max
+    expect(estimateOneRepMaxKg(102.058, 1)).toBe(102.058);
+    expect(estimateOneRepMaxKg(100, 1)).toBe(100);
+    expect(estimateOneRepMaxKg(100, 2)).toBe(106.667);
   });
 });
